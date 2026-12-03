@@ -1,0 +1,69 @@
+import * as schema from "./schema";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import path from "node:path";
+import fs from "node:fs";
+
+/**
+ * Database access.
+ *  - DATABASE_URL set  -> node-postgres pool (PostgreSQL / Supabase)
+ *  - DATABASE_URL empty -> embedded PGlite (real PostgreSQL compiled to WASM) persisted in PGLITE_DIR
+ *
+ * Both drivers expose the same Drizzle PgDatabase API; we type it as NodePgDatabase for convenience.
+ */
+export type DB = NodePgDatabase<typeof schema>;
+export type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
+export type DBOrTx = DB | Tx;
+
+type Holder = { db?: DB; init?: Promise<DB>; close?: () => Promise<void>; kind?: "pglite" | "postgres" };
+const g = globalThis as unknown as { __pentityDb?: Holder };
+const holder: Holder = (g.__pentityDb ??= {});
+
+export function dbKind(): "pglite" | "postgres" {
+  return process.env.DATABASE_URL ? "postgres" : "pglite";
+}
+
+async function create(): Promise<DB> {
+  const url = process.env.DATABASE_URL;
+  if (url) {
+    const { Pool } = await import("pg");
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const pool = new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX ?? 10) });
+    holder.close = () => pool.end();
+    holder.kind = "postgres";
+    return drizzle(pool, { schema });
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const dir = path.resolve(process.cwd(), process.env.PGLITE_DIR || "./data/pglite");
+  fs.mkdirSync(dir, { recursive: true });
+  const client = new PGlite(dir);
+  await client.waitReady;
+  holder.close = () => client.close();
+  holder.kind = "pglite";
+  return drizzle(client, { schema }) as unknown as DB;
+}
+
+export async function getDb(): Promise<DB> {
+  if (holder.db) return holder.db;
+  if (!holder.init) {
+    holder.init = create().then((db) => {
+      holder.db = db;
+      return db;
+    });
+  }
+  return holder.init;
+}
+
+/** For tests: inject an already-created database (e.g. in-memory PGlite). */
+export function setDbForTesting(db: DB | undefined) {
+  holder.db = db;
+  holder.init = db ? Promise.resolve(db) : undefined;
+}
+
+export async function closeDb() {
+  await holder.close?.();
+  holder.db = undefined;
+  holder.init = undefined;
+}
+
+export { schema };

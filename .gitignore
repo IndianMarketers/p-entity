@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# local embedded database + uploads
+data/
+
+# secrets
+.env
+.env.local
+.env.*.local
+!.env.example
