@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, Search, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { Checkbox, cn, Input, Select, Button, EmptyState } from "./ui";
@@ -133,7 +133,7 @@ export function DataTable<T>({
   }, [selKey]);
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/70">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-2.5 dark:border-slate-800">
         <div className="relative w-64 max-w-full">
           <Search className="pointer-events-none absolute top-2 left-2 h-4 w-4 text-slate-400" />
@@ -213,7 +213,7 @@ export function DataTable<T>({
                     key={c.key}
                     scope="col"
                     style={c.width ? { minWidth: c.width } : undefined}
-                    className="border-b border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-semibold tracking-wide whitespace-nowrap text-slate-600 uppercase dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    className="border-b border-slate-200 bg-slate-50/95 px-2.5 py-2.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase backdrop-blur dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     aria-sort={sort?.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
                   >
                     {c.sortable !== false ? (
