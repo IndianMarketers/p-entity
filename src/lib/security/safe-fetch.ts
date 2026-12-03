@@ -150,7 +150,8 @@ export async function safeFetchText(raw: string, opts: { timeoutMs?: number; max
 export function htmlToText(html: string): { title: string; text: string } {
   const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim();
   const text = html
-    .replace(/<(script|style|noscript|svg|iframe|template)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(head|script|style|noscript|svg|iframe|template)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<title[\s\S]*?<\/title>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")

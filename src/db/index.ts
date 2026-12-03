@@ -34,7 +34,7 @@ async function create(): Promise<DB> {
   }
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
-  const dir = path.resolve(process.cwd(), process.env.PGLITE_DIR || "./data/pglite");
+  const dir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.PGLITE_DIR || "./data/pglite");
   fs.mkdirSync(dir, { recursive: true });
   const client = new PGlite(dir);
   await client.waitReady;

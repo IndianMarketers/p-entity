@@ -17,6 +17,7 @@
     "user:create": "tsx scripts/create-user.ts",
     "worker": "tsx scripts/worker.ts",
     "test": "vitest run",
+    "e2e": "tsx scripts/e2e-smoke.ts",
     "test:watch": "vitest"
   },
   "dependencies": {

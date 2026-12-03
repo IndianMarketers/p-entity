@@ -24,7 +24,7 @@ const map = (yes: string[], rest: "no" | "unreviewed" = "no") => Object.fromEntr
 describe("deterministic weighting engine", () => {
   it("requires weights to total exactly 100%", () => {
     expect(validateFrameworkWeights(vars).ok).toBe(true);
-    const bad = validateFrameworkWeights([...vars.slice(0, 9), { id: "V10", code: "V10", weight: 5 }]);
+    const bad = validateFrameworkWeights([...vars.slice(0, 9).map((v) => ({ code: v.code, weight: v.weight })), { code: "V10", weight: 5 }]);
     expect(bad.ok).toBe(false);
     expect(bad.total).toBe(101);
     expect(validateFrameworkWeights([{ code: "V1", weight: 33.33 }, { code: "V2", weight: 33.33 }, { code: "V3", weight: 33.34 }]).ok).toBe(true);

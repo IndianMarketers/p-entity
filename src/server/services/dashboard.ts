@@ -171,7 +171,7 @@ export async function projectStages(ctx: Ctx, projectId: string) {
   if (failedJob(["variable_mapping"]) && st.entity_weighting !== "approved") st.entity_weighting = "failed";
   st.prompt_mapping = counts.importedPrompts === 0 ? "not_started" : m.prompts.unmapped + m.prompts.failed === 0 ? "completed" : "in_progress";
   if (failedJob(["prompt_mapping"]) && st.prompt_mapping !== "completed") st.prompt_mapping = "failed";
-  st.new_entity_review = counts.newEntityCandidates > 0 ? "requires_review" : m.prompts.distinctNewEntityCandidates > 0 ? "completed" : counts.importedPrompts ? "completed" : "not_started";
+  st.new_entity_review = counts.newEntityCandidates > 0 ? "requires_review" : m.prompts.distinctNewEntityCandidates > 0 || st.prompt_mapping === "completed" ? "completed" : "not_started";
   st.context_mapping = project.contextApprovedAt
     ? lastEntityApproval && lastEntityApproval > project.contextApprovedAt
       ? "outdated"
