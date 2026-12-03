@@ -102,6 +102,7 @@ Set these in `.env.local`. Only the selected provider needs a key, and keys neve
 
 | `AI_PROVIDER` | Required | Default model |
 | --- | --- | --- |
+| `groq` | `GROQ_API_KEY` (free tier at console.groq.com) | `openai/gpt-oss-120b` (no embeddings: similar-topic search uses the text fallback) |
 | `openai` | `OPENAI_API_KEY` (optional `OPENAI_BASE_URL`) | `gpt-4.1-mini` |
 | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
@@ -178,6 +179,7 @@ Every sheet is also available on its own as CSV (protected against formula injec
 
 | Symptom | Fix |
 | --- | --- |
+| AI jobs fail with `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | Antivirus HTTPS scanning (for example Avast) is intercepting traffic. Start the app from a normal terminal so Node picks up `NODE_EXTRA_CA_CERTS` / `NODE_USE_SYSTEM_CA`, or allow-list the AI provider's domain in the antivirus. Never disable TLS checks. Run `npm run ai:check` to test. |
 | "AI not configured" badge | Set `AI_PROVIDER` and its key in `.env.local`, then restart. Or use Manual AI import. |
 | `Rate limit exceeded` at login | Wait 5 minutes (10 attempts per 5 minutes per IP and per email). |
 | PGlite errors after running scripts while the server was up | Stop the server; only one process may open `data/pglite`. Restore from a backup if needed (see DEPLOYMENT.md). |

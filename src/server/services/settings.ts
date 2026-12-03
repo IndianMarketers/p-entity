@@ -6,7 +6,7 @@ import { envProviderConfig, providerStatus, type ProviderConfig, type ProviderNa
 import type { DBOrTx } from "@/db";
 
 export const aiSettingsSchema = z.object({
-  provider: z.enum(["env", "none", "openai", "gemini", "anthropic", "ollama"]).default("env"),
+  provider: z.enum(["env", "none", "openai", "gemini", "anthropic", "ollama", "groq"]).default("env"),
   model: z.string().trim().max(120).default(""),
   embeddingModel: z.string().trim().max(120).default(""),
   batchSize: z.coerce.number().int().min(1).max(200).default(Number(process.env.JOB_BATCH_SIZE ?? 20)),

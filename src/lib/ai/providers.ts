@@ -4,7 +4,9 @@
  * and the UI offers the manual structured-import fallback instead.
  */
 
-export type ProviderName = "none" | "openai" | "gemini" | "anthropic" | "ollama";
+export type ProviderName = "none" | "openai" | "gemini" | "anthropic" | "ollama" | "groq";
+
+const GROQ_BASE = "https://api.groq.com/openai/v1";
 
 export interface StructuredRequest {
   system: string;
@@ -49,6 +51,7 @@ const DEFAULT_MODELS: Record<Exclude<ProviderName, "none">, string> = {
   gemini: "gemini-2.5-flash",
   anthropic: "claude-sonnet-5-5",
   ollama: "llama3.1",
+  groq: "openai/gpt-oss-120b",
 };
 const DEFAULT_EMBED: Partial<Record<ProviderName, string>> = {
   openai: "text-embedding-3-small",
@@ -77,6 +80,7 @@ export function providerStatus(cfg: ProviderConfig): ProviderStatus {
   if (p === "gemini" && !process.env.GEMINI_API_KEY) missing.push("GEMINI_API_KEY");
   if (p === "anthropic" && !process.env.ANTHROPIC_API_KEY) missing.push("ANTHROPIC_API_KEY");
   if (p === "ollama" && !process.env.OLLAMA_BASE_URL) missing.push("OLLAMA_BASE_URL");
+  if (p === "groq" && !process.env.GROQ_API_KEY) missing.push("GROQ_API_KEY");
   const model = p === "none" ? "" : cfg.model || DEFAULT_MODELS[p];
   const supportsEmbeddings = p === "openai" || p === "gemini" || p === "ollama";
   return {
@@ -100,11 +104,12 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    throw new ProviderError(`Network error contacting AI provider: ${(e as Error).message}`, true);
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+    throw new ProviderError(`Network error contacting AI provider: ${(e as Error).message}${cause ? ` (${cause.code ?? ""} ${cause.message ?? ""})`.trimEnd() : ""}`, true);
   }
   const text = await res.text();
   if (!res.ok) {
-    const retryable = res.status === 429 || res.status >= 500;
+    let retryable = res.status === 429 || res.status >= 500;
     let msg = text.slice(0, 500);
     try {
       const j = JSON.parse(text);
@@ -112,6 +117,8 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
     } catch {
       /* keep raw */
     }
+    // JSON-mode rejections (model produced invalid JSON) are transient: retry the batch
+    if (res.status === 400 && /validate JSON|json_validate_failed/i.test(text)) retryable = true;
     throw new ProviderError(`Provider HTTP ${res.status}: ${msg}`, retryable, res.status);
   }
   try {
@@ -130,8 +137,12 @@ export async function generateStructured(cfg: ProviderConfig, req: StructuredReq
   if (req.grounding && !st.supportsGrounding) throw new ProviderError("Search grounding is not available for the configured provider.", false);
 
   switch (st.provider) {
+    case "groq":
     case "openai": {
-      const base = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+      // Groq exposes an OpenAI-compatible chat completions endpoint
+      const isGroq = st.provider === "groq";
+      const base = (isGroq ? GROQ_BASE : process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+      const key = isGroq ? process.env.GROQ_API_KEY : process.env.OPENAI_API_KEY;
       const j = await postJson(
         `${base}/chat/completions`,
         {
@@ -139,12 +150,13 @@ export async function generateStructured(cfg: ProviderConfig, req: StructuredReq
           temperature,
           max_completion_tokens: maxTokens,
           response_format: { type: "json_object" },
+          ...(isGroq && /gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
           messages: [
             { role: "system", content: req.system },
             { role: "user", content: req.user },
           ],
         },
-        { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+        { authorization: `Bearer ${key}` },
       );
       return {
         text: j.choices?.[0]?.message?.content ?? "",
@@ -249,7 +261,7 @@ export async function checkConnectivity(cfg: ProviderConfig): Promise<{ ok: bool
     const r = await generateStructured(cfg, {
       system: "You are a connectivity check. Reply with JSON only.",
       user: 'Return exactly {"ok": true}',
-      maxOutputTokens: 50,
+      maxOutputTokens: 1000, // reasoning models spend tokens before answering
     });
     const parsed = extractJson(r.text) as { ok?: boolean } | null;
     return { ok: !!parsed?.ok, message: parsed?.ok ? `Connected (${r.model}).` : `Unexpected reply: ${r.text.slice(0, 120)}`, latencyMs: Date.now() - t0 };

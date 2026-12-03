@@ -24,7 +24,7 @@ export default async function SettingsPage() {
     listClients(ctx),
     ctx.db.select().from(s.clientAccess),
   ]);
-  const providers = (["openai", "gemini", "anthropic", "ollama"] as ProviderName[]).map((p) => {
+  const providers = (["groq", "gemini", "openai", "anthropic", "ollama"] as ProviderName[]).map((p) => {
     const st = providerStatus({ provider: p });
     return { provider: p, configured: st.configured, missing: st.missing, defaultModel: st.model, embeddings: st.supportsEmbeddings };
   });
