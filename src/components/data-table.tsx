@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, Search, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { Checkbox, cn, Input, Select, Button, EmptyState } from "./ui";
@@ -31,7 +31,10 @@ export function DataTable<T>({
   initialSort,
   rowClassName,
   dense,
+  onSelectionChange,
 }: {
+  /** called whenever the ticked rows change (e.g. to feed an AI step's "ticked rows" mode) */
+  onSelectionChange?: (ids: string[]) => void;
   rows: T[];
   columns: Column<T>[];
   rowId: (row: T) => string;
@@ -59,7 +62,7 @@ export function DataTable<T>({
   useEffect(() => {
     if (!storageKey) return;
     try {
-      const raw = localStorage.getItem(`pe-cols:${storageKey}`);
+      const raw = localStorage.getItem(`pe-cols-v2:${storageKey}`);
       if (raw) setHidden(new Set(JSON.parse(raw)));
     } catch {
       /* ignore */
@@ -71,7 +74,7 @@ export function DataTable<T>({
     else n.add(k);
     setHidden(n);
     try {
-      if (storageKey) localStorage.setItem(`pe-cols:${storageKey}`, JSON.stringify([...n]));
+      if (storageKey) localStorage.setItem(`pe-cols-v2:${storageKey}`, JSON.stringify([...n]));
     } catch {
       /* ignore */
     }
@@ -123,6 +126,11 @@ export function DataTable<T>({
   const someSelected = filteredIds.some((id) => selected.has(id));
   const selIds = [...selected].filter((id) => rows.some((r) => rowId(r) === id));
   const clear = () => setSelected(new Set());
+  const selKey = selIds.join(",");
+  useEffect(() => {
+    onSelectionChange?.(selKey ? selKey.split(",") : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey]);
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">

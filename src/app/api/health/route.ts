@@ -10,7 +10,8 @@ export async function GET() {
     const db = await getDb();
     await db.execute(sql`select 1`);
     return NextResponse.json({ ok: true, database: dbKind() });
-  } catch {
+  } catch (e) {
+    console.error("[health] database check failed", e);
     return NextResponse.json({ ok: false }, { status: 503 });
   }
 }

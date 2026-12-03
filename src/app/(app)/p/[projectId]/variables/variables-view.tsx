@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, Upload } from "lucide-react";
-import { Badge, Button, Card, ConfirmDialog, Input, Notice, PageHeader, Select, Textarea, cn } from "@/components/ui";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { StepGuide, MoreMenu } from "@/components/step-guide";
+import { Badge, Button, Card, ConfirmDialog, Input, Label, Notice, PageHeader, Select, Textarea, cn } from "@/components/ui";
 import { ImportWizard } from "@/components/import-wizard";
 import { AiPanel } from "@/components/ai-panel";
 import { useAction } from "@/components/rpc";
@@ -25,32 +26,28 @@ export function VariablesView({ client, state, profileApproved, templates }: { c
   return (
     <>
       <PageHeader
-        eyebrow={`${client.name} · decision framework`}
-        title="Decision Variables"
-        description="Customer decision factors with fixed percentage weights totalling exactly 100%. Driven by the customer's decision process, not SEO keywords. Approved versions are fixed; changing weights creates a new version."
+        eyebrow={`${client.name} · shared by all ${client.name} projects`}
+        title="Decision factors"
         actions={
-          <>
-            <Button onClick={() => setImp(true)} disabled={!!draft}>
-              <Upload className="h-3.5 w-3.5" /> Import framework
-            </Button>
-            {!draft && (
-              <Button onClick={() => run("framework.createDraft", { clientId: cid, fromVersionId: approved?.id }, { success: "Draft version created" })}>
-                <Plus className="h-3.5 w-3.5" /> {approved ? "New version from approved" : "Blank draft"}
-              </Button>
-            )}
-          </>
+          <MoreMenu
+            items={[
+              !draft && { label: approved ? "Change weights (new version)" : "Start an empty list", onClick: () => run("framework.createDraft", { clientId: cid, fromVersionId: approved?.id }, { success: "Draft created - edit it below" }) },
+              { label: "Import from Excel/CSV", disabled: !!draft, hint: draft ? "Finish or delete the current draft first" : undefined, onClick: () => setImp(true) },
+            ]}
+          />
         }
       />
+      <StepGuide step="variables" />
       <div className="mb-4 grid gap-3 lg:grid-cols-2">
         <AiPanel
           operation="decision_variables"
-          title="Decision Variable Generation"
-          description="Proposes 8-12 non-overlapping variables with weights. Creates a draft; you edit and approve."
+          title="Suggest factors with AI"
+          description="Proposes 8-12 distinct factors with weights as a draft you can edit."
           clientId={cid}
           modes={["full"]}
           disabledReason={!profileApproved ? "Approve the client's Business Context Profile first." : draft ? "A draft already exists - edit or delete it first." : undefined}
         />
-        <Card title="Load a stored framework template" description="Templates are configurable data. Loading creates a draft that still needs approval.">
+        <Card title="Or start from a template" description="Loads a ready-made list as a draft; you still review and approve it.">
           <div className="flex gap-2">
             <Select value={tpl} onChange={(e) => setTpl(e.target.value)} className="flex-1">
               {templates.map((t) => (
@@ -77,7 +74,7 @@ export function VariablesView({ client, state, profileApproved, templates }: { c
         </div>
       )}
       {!view ? (
-        <Notice tone="info">No framework yet. Generate with AI, load a template, import an Excel framework, or create a blank draft.</Notice>
+        <Notice tone="info">No factors yet. Use “Suggest factors with AI”, pick a template above, or More → start an empty list.</Notice>
       ) : view.status === "draft" ? (
         <DraftEditor
           key={view.id}
@@ -156,6 +153,7 @@ function VarTable({ vars }: { vars: any[] }) {
 
 function DraftEditor({ clientId, version, onApprove, onDelete, run, busy }: { clientId: string; version: any; onApprove: () => void; onDelete: () => void; run: any; busy: string | null }) {
   const [rows, setRows] = useState<Var[]>(version.variables);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
   useEffect(() => setRows(version.variables), [version.variables]);
   const total = useMemo(() => Math.round(rows.reduce((a, r) => a + (Number(r.weight) || 0) * 100, 0)) / 100, [rows]);
   const dirty = JSON.stringify(rows) !== JSON.stringify(version.variables);
@@ -171,13 +169,13 @@ function DraftEditor({ clientId, version, onApprove, onDelete, run, busy }: { cl
             Total: {total}%
           </span>
           <Button size="sm" onClick={() => setRows([...rows, { code: `V${rows.length + 1}`, name: "", weight: 0, definition: "", inclusionCriteria: "", exclusionCriteria: "", examples: "", weightReason: "" }])}>
-            <Plus className="h-3.5 w-3.5" /> Variable
+            <Plus className="h-3.5 w-3.5" /> Add factor
           </Button>
           <Button size="sm" variant="primary" disabled={!dirty} loading={busy === "framework.upsertVariable"} onClick={() => saveOnly(rows, version, clientId, run)}>
             Save changes
           </Button>
           <Button size="sm" disabled={dirty} title="Proportionally rescale weights to total exactly 100% (explicit action only)" onClick={() => run("framework.normalise", { clientId, versionId: version.id }, { success: "Weights normalised to 100%" })}>
-            Normalise to 100%
+            Auto-scale to 100%
           </Button>
           <Button size="sm" variant="success" disabled={!ok || dirty || rows.length === 0} title={!ok ? "Weights must total exactly 100%" : dirty ? "Save changes first" : undefined} onClick={onApprove}>
             Approve framework
@@ -198,46 +196,67 @@ function DraftEditor({ clientId, version, onApprove, onDelete, run, busy }: { cl
           <thead className="text-[11px] text-slate-500 uppercase">
             <tr>
               <th className="py-1 pr-1">ID</th>
-              <th className="pr-1">Variable name</th>
+              <th className="pr-1">Factor</th>
               <th className="pr-1">Weight %</th>
-              <th className="pr-1">Definition</th>
-              <th className="pr-1">Inclusion criteria</th>
-              <th className="pr-1">Exclusion criteria</th>
-              <th className="pr-1">Examples</th>
-              <th className="pr-1">Reason for weight</th>
+              <th className="pr-1">What it means</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={r.id ?? `new-${i}`} className="border-t border-slate-100 align-top dark:border-slate-800">
-                <td className="py-1 pr-1">
-                  <Input aria-label="Variable ID" value={r.code} onChange={(e) => set(i, "code", e.target.value)} className="w-14" />
-                </td>
-                <td className="pr-1">
-                  <Input aria-label="Variable name" value={r.name} onChange={(e) => set(i, "name", e.target.value)} className="min-w-[160px]" />
-                </td>
-                <td className="pr-1">
-                  <Input aria-label="Weight percent" type="number" step="0.01" min="0" max="100" value={String(Number(r.weight))} onChange={(e) => set(i, "weight", e.target.value)} className="w-20 text-right" />
-                </td>
-                {(["definition", "inclusionCriteria", "exclusionCriteria", "examples", "weightReason"] as const).map((k) => (
-                  <td key={k} className="pr-1">
-                    <Textarea aria-label={k} value={r[k] ?? ""} onChange={(e) => set(i, k, e.target.value)} className="min-h-[52px] min-w-[170px] text-xs" />
+              <Fragment key={r.id ?? `new-${i}`}>
+                <tr className="border-t border-slate-100 align-top dark:border-slate-800">
+                  <td className="py-1 pr-1">
+                    <Input aria-label="Factor ID" value={r.code} onChange={(e) => set(i, "code", e.target.value)} className="w-14" />
                   </td>
-                ))}
-                <td>
-                  {r.id && (
-                    <Button size="xs" variant="ghost" aria-label="Delete variable" onClick={() => run("framework.deleteVariable", { clientId, versionId: version.id, variableId: r.id }, { success: "Variable removed" })}>
-                      <Trash2 className="h-3.5 w-3.5" />
+                  <td className="pr-1">
+                    <Input aria-label="Factor name" value={r.name} onChange={(e) => set(i, "name", e.target.value)} className="min-w-[180px]" />
+                  </td>
+                  <td className="pr-1">
+                    <Input aria-label="Weight percent" type="number" step="0.01" min="0" max="100" value={String(Number(r.weight))} onChange={(e) => set(i, "weight", e.target.value)} className="w-20 text-right" />
+                  </td>
+                  <td className="pr-1">
+                    <Textarea aria-label="Definition" value={r.definition ?? ""} onChange={(e) => set(i, "definition", e.target.value)} className="min-h-[40px] min-w-[260px] text-xs" />
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <Button size="xs" variant="ghost" aria-expanded={expanded.has(i)} onClick={() => setExpanded((s) => (s.has(i) ? new Set([...s].filter((x) => x !== i)) : new Set([...s, i])))}>
+                      {expanded.has(i) ? "Less" : "More details"}
                     </Button>
-                  )}
-                </td>
-              </tr>
+                    {r.id && (
+                      <Button size="xs" variant="ghost" aria-label="Delete factor" onClick={() => run("framework.deleteVariable", { clientId, versionId: version.id, variableId: r.id }, { success: "Factor removed" })}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+                {expanded.has(i) && (
+                  <tr>
+                    <td />
+                    <td colSpan={4} className="pb-3">
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ["inclusionCriteria", "Counts as Yes when…"],
+                            ["exclusionCriteria", "Does NOT count when…"],
+                            ["examples", "Examples"],
+                            ["weightReason", "Why this weight"],
+                          ] as const
+                        ).map(([k, l]) => (
+                          <div key={k}>
+                            <Label>{l}</Label>
+                            <Textarea value={r[k] ?? ""} onChange={(e) => set(i, k, e.target.value)} className="min-h-[44px] text-xs" />
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-slate-500">User-entered weights are never redistributed automatically. Use &quot;Normalise to 100%&quot; only if you want proportional rescaling.</p>
+      <p className="mt-2 text-[11px] text-slate-500">Your weights are never changed automatically. “Auto-scale to 100%” rescales them proportionally only when you click it.</p>
     </Card>
   );
 }

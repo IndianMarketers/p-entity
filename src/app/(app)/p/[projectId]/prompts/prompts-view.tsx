@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Pencil, Plus, Upload, Sparkles } from "lucide-react";
+import { Pencil, Upload, Sparkles } from "lucide-react";
+import { StepGuide, MoreMenu } from "@/components/step-guide";
 import { Badge, Button, Card, Dialog, Field, Input, Notice, PageHeader, Select, Stat, Tabs, TagInput, Textarea, humanize } from "@/components/ui";
 import { DataTable } from "@/components/data-table";
 import { ImportWizard } from "@/components/import-wizard";
@@ -26,39 +27,41 @@ export function PromptsView({ initialTab, project, client, prompts, summary, can
     <>
       <PageHeader
         eyebrow={`${client.name} / ${project.name}`}
-        title="Prompt Mapping"
-        description="Existing keywords and prompts are used for entity discovery, missing-concept detection and future question coverage only. Prompt counts are descriptive - they never affect weighting, importance, topic priority or article counts."
+        title="Prompts"
         actions={
           <>
-            <Button onClick={() => setImp(true)}>
-              <Upload className="h-3.5 w-3.5" /> Import XLSX / CSV
+            <Button variant="primary" onClick={() => setImp(true)}>
+              <Upload className="h-3.5 w-3.5" /> Import spreadsheet
             </Button>
-            <Button onClick={() => setAdd(true)}>
-              <Plus className="h-3.5 w-3.5" /> Add prompt
-            </Button>
+            <MoreMenu
+              items={[
+                { label: "Add a prompt by hand", onClick: () => setAdd(true) },
+                { label: "Check for duplicates again", onClick: () => run("prompts.redetect", { projectId: project.id }, { success: (r: any) => `${r.exactDuplicates} exact / ${r.potentialOverlaps} similar newly flagged` }) },
+              ]}
+            />
           </>
         }
       />
+      <StepGuide step="prompts" />
       {project.skipped && <Notice tone="info">This optional module is marked as skipped for the project (no prompt bank). You can still import prompts.</Notice>}
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        <Stat label="Total prompts" value={summary.total} />
-        <Stat label="Mapped" value={summary.mapped} tone="ok" />
-        <Stat label="Unmapped" value={summary.unmapped} />
-        <Stat label="With new entity candidates" value={summary.withNewEntityCandidates} />
-        <Stat label="Distinct new candidates" value={summary.distinctNewEntityCandidates} />
-        <Stat label="New attributes" value={summary.newAttributes} />
-        <Stat label="Requires previous context" value={summary.requiresPreviousContext} hint={`${summary.ambiguous} ambiguous`} />
-        <Stat label="Prompt mapping coverage" value={`${summary.promptMappingCoverage}%`} hint={`${summary.mapped}/${summary.identifiable} identifiable prompts`} />
+      <div className="mb-2 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Prompts" value={summary.total} />
+        <Stat label="Linked to entities" value={summary.mapped} hint={`${summary.promptMappingCoverage}% of usable prompts`} tone="ok" />
+        <Stat label="Not linked yet" value={summary.unmapped + summary.failed} />
+        <Stat label="New entity suggestions" value={pendingCands.length} tone={pendingCands.length ? "warn" : undefined} hint="waiting for your decision" />
       </div>
-      <p className="mb-3 text-[11px] text-slate-500">
-        Existing entity coverage: {summary.entitiesReferenced}/{summary.approvedEntities} approved entities referenced ({summary.existingEntityCoverage}%). Duplicates: {summary.exactDuplicates} exact, {summary.potentialOverlaps} potential overlaps, {summary.excludedDuplicates} excluded by user. All counts are descriptive only.
-      </p>
+      <details className="mb-3 text-[11px] text-slate-500">
+        <summary className="cursor-pointer">More numbers</summary>
+        <p className="mt-1">
+          Need previous context: {summary.requiresPreviousContext} · ambiguous: {summary.ambiguous} · new attributes: {summary.newAttributes} · entities referenced: {summary.entitiesReferenced}/{summary.approvedEntities} ({summary.existingEntityCoverage}%) · duplicates: {summary.exactDuplicates} exact, {summary.potentialOverlaps} similar, {summary.excludedDuplicates} excluded. Counts are descriptive only - never used as demand.
+        </p>
+      </details>
       <Tabs
         value={tab}
         onChange={setTab}
         tabs={[
           { key: "prompts", label: "Prompts", count: prompts.length },
-          { key: "candidates", label: "New entity review", count: pendingCands.length },
+          { key: "candidates", label: "New entity suggestions", count: pendingCands.length },
           { key: "attributes", label: "New attributes", count: attributeCandidates.filter((a) => a.status === "pending").length },
         ]}
       />
@@ -68,8 +71,9 @@ export function PromptsView({ initialTab, project, client, prompts, summary, can
             <div className="mb-3">
               <AiPanel
                 operation="prompt_mapping"
-                title="Semantic Prompt-to-Entity Mapping"
-                description="Batched. Maps to approved entity IDs, separates attributes, flags new entities, project names and context-dependent prompts. User-reviewed prompts are preserved."
+                title="Link prompts to entities"
+                description="Finds the entities in each prompt and suggests missing ones. Prompts you already reviewed are left alone."
+                buttonLabel="Link with AI"
                 projectId={project.id}
                 modes={["missing_only", "selected", "regenerate_selected", "full"]}
                 selectedIds={selected}
@@ -80,11 +84,9 @@ export function PromptsView({ initialTab, project, client, prompts, summary, can
               rows={prompts}
               rowId={(r) => r.id}
               storageKey="prompts"
+              onSelectionChange={setSelected}
               bulkActions={(ids, clear) => (
                 <>
-                  <Button size="xs" onClick={() => setSelected(ids)}>
-                    Use for AI ({ids.length})
-                  </Button>
                   <Button size="xs" onClick={() => run("prompts.markReviewed", { projectId: project.id, promptIds: ids }, { success: "Marked reviewed" }).then(clear)}>
                     Mark reviewed
                   </Button>
@@ -99,11 +101,6 @@ export function PromptsView({ initialTab, project, client, prompts, summary, can
                   </Button>
                 </>
               )}
-              toolbar={
-                <Button size="sm" variant="ghost" onClick={() => run("prompts.redetect", { projectId: project.id }, { success: (r: any) => `${r.exactDuplicates} exact / ${r.potentialOverlaps} overlaps newly flagged` })}>
-                  Re-detect duplicates
-                </Button>
-              }
               columns={[
                 { key: "code", header: "ID", value: (r) => r.code, width: 60 },
                 { key: "keyword", header: "Keyword", value: (r) => r.keyword },

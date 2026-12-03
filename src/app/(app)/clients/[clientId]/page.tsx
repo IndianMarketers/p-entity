@@ -11,8 +11,9 @@ import * as s from "@/db/schema";
 import { ClientDetail } from "./client-detail";
 import { AppError } from "@/server/errors";
 
-export default async function ClientPage({ params }: { params: Promise<{ clientId: string }> }) {
+export default async function ClientPage({ params, searchParams }: { params: Promise<{ clientId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { clientId } = await params;
+  const { tab } = await searchParams;
   const ctx = await pageCtx();
   let client;
   try {
@@ -33,6 +34,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
   ]);
   return (
     <ClientDetail
+      initialTab={tab}
       client={plain(client)}
       profiles={plain(profs)}
       profileFields={PROFILE_FIELDS.map(([k, l]) => ({ key: k, label: l }))}

@@ -4,7 +4,7 @@ import { approvedProfile } from "@/server/services/clients";
 import { FRAMEWORK_TEMPLATES } from "@/data/framework-templates";
 import { VariablesView } from "./variables-view";
 
-export const metadata = { title: "Decision Variables" };
+export const metadata = { title: "Decision factors" };
 
 export default async function VariablesPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;

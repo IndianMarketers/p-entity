@@ -125,11 +125,26 @@ Set these in `.env.local`. Only the selected provider needs a key, and keys neve
 4. On the client page, go to **Entity set source → Derive entities**. This creates the client's own set as *Pending review*.
 5. In **Entity Master**, approve, exclude, merge or edit the entities, then **Approve entity set**. Exclusion lists and approved lists can also be imported, and count reconciliation flags any mismatch, for example 220 master entities against 30 exclusions against 190 approved.
 
-## Typical workflow per project
+## Using the app (the short version)
 
-Client → Business Context Profile (approve) → Entity Master → Decision Variables (the weights must total 100%, then approve) → Entity Weighting (Yes/No matrix; the app calculates the scores) → Prompt Mapping (import prompts, map them, review new entities) → Context Mapping (instances, applicability, sources; approve or skip) → Entity Relationships (approve) → Topic Generator → Topic Review (consolidation, approval) → Coverage Dashboard → Exports.
+1. **Clients → New client**, then **New project** (a city, outlet or product category).
+2. Pick the project in the box at the top.
+3. Follow the **10 numbered steps** in the left menu. A green tick means done and an orange "!" means it needs your review. Each page opens with a "what to do here" box and a **Next** button.
 
-Each project page shows a 12-stage workflow stepper. Optional stages (prompts, new entity review, context) can be skipped.
+| # | Step | What you do |
+|---|---|---|
+| 1 | Business profile | Describe the client, then approve |
+| 2 | Entities | Approve the list of concepts |
+| 3 | Decision factors | Set what matters, with weights totalling 100%, then approve |
+| 4 | Score entities | Mark Yes / No per factor; the app calculates the score |
+| 5 | Prompts *(optional)* | Import your keyword/question sheet and review the new suggestions |
+| 6 | Location / context *(optional)* | Mark what applies locally, then approve |
+| 7 | Relationships | Approve connections between entities |
+| 8 | Generate topics | One click |
+| 9 | Review & approve | Merge similar topics and approve the good ones |
+| 10 | Results & export | Download the Excel workbook |
+
+**AI buttons:** every AI step has one button. With an API key it runs automatically. Without one it says "(copy & paste)": copy the prompt, paste it into ChatGPT, Claude or Gemini, paste the answer back, and click **Save result**. Imports, manual adds and advanced options are under **More** or **Options** on each page.
 
 ## Running automated tests
 

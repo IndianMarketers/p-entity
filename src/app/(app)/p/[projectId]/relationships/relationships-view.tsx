@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Plus, Upload } from "lucide-react";
+import { StepGuide, MoreMenu } from "@/components/step-guide";
 import { Badge, Button, Card, Dialog, Field, Input, Notice, PageHeader, Select, Stat, Tabs, Textarea, humanize } from "@/components/ui";
 import { DataTable, EditableText } from "@/components/data-table";
 import { ImportWizard } from "@/components/import-wizard";
@@ -26,16 +26,15 @@ export function RelationshipsView({ project, client, relationships, entities, co
     <>
       <PageHeader
         eyebrow={`${client.name} / ${project.name}`}
-        title="Entity Relationships"
-        description="Primary Entity + Attribute + Supporting Entities + Relationship Type + Context = Meaningful Research Relationship. Generated in batches per primary entity (ordered by weighted coverage) - never as every possible combination. Labels describe relationships; they are not causal claims."
+        title="Relationships"
         actions={
           <>
-            <Button onClick={() => setImp(true)}>
-              <Upload className="h-3.5 w-3.5" /> Import relationships
-            </Button>
-            <Button onClick={() => setAdd(true)}>
-              <Plus className="h-3.5 w-3.5" /> Add relationship
-            </Button>
+            <MoreMenu
+              items={[
+                { label: "Add a relationship by hand", onClick: () => setAdd(true) },
+                { label: "Import from Excel/CSV", onClick: () => setImp(true) },
+              ]}
+            />
             <Button variant="success" disabled={!!project.relationshipsApprovedAt} loading={busy === "relationships.approveLayer"} onClick={() => run("relationships.approveLayer", { projectId: pid }, { success: "Relationship layer approved", key: "relationships.approveLayer" })}>
               {project.relationshipsApprovedAt ? "Relationships approved" : "Approve relationship layer"}
             </Button>
@@ -48,27 +47,30 @@ export function RelationshipsView({ project, client, relationships, entities, co
         <Stat label="Pending review" value={pending} tone={pending ? "warn" : undefined} />
         <Stat label="Primary entities covered" value={new Set(relationships.map((r) => r.primaryEntityId)).size} hint={`of ${entities.length} approved`} />
       </div>
-      <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_260px]">
+      <StepGuide step="relationships" />
+      <div className="mb-3">
         <AiPanel
           operation="relationship_generation"
-          title="Entity Relationship Generation"
-          description="Batches of primary entities; skips Not Applicable entities; links approved context instances and existing prompts by ID. Results are pending until you approve them."
+          title="Find relationships with AI"
+          description="Starts with the highest-scoring entities. Suggestions wait for your approval below."
           projectId={pid}
           params={family ? { familyName: family } : undefined}
           modes={["missing_only", "selected", "full"]}
           selectedIds={selected}
+          buttonLabel="Find with AI"
         />
-        <Card title="Selective regeneration">
-          <Field label="Limit to entity family">
-            <Select value={family} onChange={(e) => setFamily(e.target.value)}>
+        <details className="mt-1 text-xs text-slate-500">
+          <summary className="cursor-pointer">Only one entity family…</summary>
+          <div className="mt-1 flex items-center gap-2">
+            <Select value={family} onChange={(e) => setFamily(e.target.value)} className="h-7 w-auto text-xs">
               <option value="">All families</option>
               {families.map((f) => (
                 <option key={f}>{f}</option>
               ))}
             </Select>
-          </Field>
-          <p className="mt-1 text-[11px] text-slate-500">&quot;Selected&quot; mode uses primary entities picked in the graph tab.</p>
-        </Card>
+            <span>Limits the AI step above to this family.</span>
+          </div>
+        </details>
       </div>
       <Tabs
         value={tab}
@@ -84,6 +86,7 @@ export function RelationshipsView({ project, client, relationships, entities, co
             rows={relationships}
             rowId={(r) => r.id}
             storageKey="relationships"
+            onSelectionChange={(ids) => setSelected([...new Set(relationships.filter((r) => ids.includes(r.id)).map((r) => r.primaryEntityId as string))])}
             bulkActions={(ids, clear) => (
               <>
                 <Button size="xs" variant="success" onClick={() => run("relationships.review", { projectId: pid, ids, status: "approved" }, { success: "Approved" }).then(clear)}>

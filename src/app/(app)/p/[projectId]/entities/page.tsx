@@ -2,7 +2,7 @@ import { projectPage, plain } from "@/server/page";
 import { listClientEntities, listSuggestions, reconcile } from "@/server/services/entities";
 import { EntityMaster } from "./entity-master";
 
-export const metadata = { title: "Entity Master" };
+export const metadata = { title: "Entities" };
 
 export default async function EntitiesPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;

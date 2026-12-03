@@ -3,7 +3,7 @@ import { listPrompts, promptSummary, listCandidates, listAttributeCandidates } f
 import { approvedEntities } from "@/server/services/common";
 import { PromptsView } from "./prompts-view";
 
-export const metadata = { title: "Prompt Mapping" };
+export const metadata = { title: "Prompts" };
 
 export default async function PromptsPage({ params, searchParams }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { projectId } = await params;

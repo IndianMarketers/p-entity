@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, ClipboardPaste, Copy, RefreshCw, XCircle } from "lucide-react";
+import { ClipboardPaste, Copy, RefreshCw, Settings2, Sparkles, XCircle } from "lucide-react";
 import { Badge, Button, Dialog, Notice, Progress, Select, Textarea, Label, humanize } from "./ui";
 import { rpc, copyText } from "./rpc";
 import { useToast } from "./ui/toast";
@@ -24,12 +24,18 @@ interface Job {
 }
 
 const MODE_LABEL: Record<Mode, string> = {
-  missing_only: "Process missing records only",
-  full: "Full generation (all eligible records)",
-  selected: "Process selected records",
-  regenerate_selected: "Regenerate selected records",
+  missing_only: "Only items not done yet",
+  full: "Everything (redo all)",
+  selected: "Only the rows I ticked",
+  regenerate_selected: "Redo the rows I ticked",
 };
 
+/**
+ * One place to run an AI step.
+ * - With an API key: "Generate with AI" runs a background batch job.
+ * - Without one: the same button opens copy & paste (prompt -> any AI chat -> paste answer back).
+ * Advanced options (which records to process) are tucked behind "Options".
+ */
 export function AiPanel({
   operation,
   title,
@@ -41,6 +47,7 @@ export function AiPanel({
   modes = ["missing_only", "full"],
   disabledReason,
   compact,
+  buttonLabel = "Generate with AI",
 }: {
   operation: string;
   title: string;
@@ -52,11 +59,14 @@ export function AiPanel({
   modes?: Mode[];
   disabledReason?: string;
   compact?: boolean;
+  buttonLabel?: string;
 }) {
   const { ai, role } = useApp();
   const router = useRouter();
   const { push } = useToast();
   const [mode, setMode] = useState<Mode>(modes[0]);
+  const [showOptions, setShowOptions] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -64,6 +74,15 @@ export function AiPanel({
   const prevActive = useRef(false);
   const readOnly = role === "viewer";
   const needsSelection = mode === "selected" || mode === "regenerate_selected";
+
+  // auto-switch to "ticked rows" when the user ticks rows and that mode is allowed
+  const selCount = selectedIds?.length ?? 0;
+  const allowsSelected = modes.includes("selected");
+  const firstMode = modes[0];
+  useEffect(() => {
+    if (selCount && allowsSelected) setMode("selected");
+    if (!selCount) setMode((m) => (m === "selected" || m === "regenerate_selected" ? firstMode : m));
+  }, [selCount, allowsSelected, firstMode]);
 
   const load = useCallback(async () => {
     try {
@@ -106,7 +125,7 @@ export function AiPanel({
       if (r.needsConfirmation) setConfirm({ records: r.records, batches: r.batches });
       else {
         setConfirm(null);
-        push({ kind: "success", title: `${title}: job queued`, detail: `${r.records} records in ${r.batches} batch(es).` });
+        push({ kind: "success", title: `${title}: started`, detail: `${r.records} items. Results appear here automatically.` });
         await load();
       }
     } catch (e) {
@@ -116,65 +135,79 @@ export function AiPanel({
     }
   };
 
-  const blocked = disabledReason || readOnly ? disabledReason ?? "Read-only role." : needsSelection && !selectedIds?.length ? "Select records in the table first." : "";
+  const blocked = readOnly ? "Your role is read-only." : disabledReason ?? (needsSelection && !selectedIds?.length ? "Tick some rows in the table first (or change Options)." : "");
+  const latest = jobs[0];
 
   return (
     <div className={compact ? "" : "rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"}>
       <div className="flex flex-wrap items-center gap-2">
-        <Bot className="h-4 w-4 text-brand-600" />
+        <Sparkles className="h-4 w-4 shrink-0 text-brand-600" />
         <div className="mr-auto min-w-0">
           <div className="text-[13px] font-semibold">{title}</div>
           {description && <div className="text-xs text-slate-500">{description}</div>}
         </div>
+        {ai.configured ? (
+          <>
+            <Button size="sm" variant="primary" loading={busy} disabled={!!blocked || active} title={blocked || (active ? "Already running" : "")} onClick={() => start(false)}>
+              <Sparkles className="h-3.5 w-3.5" /> {active ? "Running…" : buttonLabel}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!!blocked} onClick={() => setManualOpen(true)} title="Copy the prompt into another AI chat and paste the answer back">
+              <ClipboardPaste className="h-3.5 w-3.5" /> Paste result
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="primary" disabled={!!blocked} title={blocked || "No API key set: copy the prompt into ChatGPT, Claude or Gemini and paste the answer back."} onClick={() => setManualOpen(true)}>
+            <Sparkles className="h-3.5 w-3.5" /> {buttonLabel} (copy &amp; paste)
+          </Button>
+        )}
         {modes.length > 1 && (
-          <Select aria-label="Processing mode" value={mode} onChange={(e) => setMode(e.target.value as Mode)} className="h-7 w-auto text-xs">
+          <Button size="sm" variant="ghost" aria-expanded={showOptions} onClick={() => setShowOptions(!showOptions)} title="Choose which items to process">
+            <Settings2 className="h-3.5 w-3.5" /> Options
+          </Button>
+        )}
+      </div>
+      {showOptions && modes.length > 1 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-slate-50 px-2.5 py-2 text-xs dark:bg-slate-800/50">
+          <span className="text-slate-600 dark:text-slate-300">Process:</span>
+          <Select aria-label="Which items to process" value={mode} onChange={(e) => setMode(e.target.value as Mode)} className="h-7 w-auto text-xs">
             {modes.map((m) => (
               <option key={m} value={m}>
                 {MODE_LABEL[m]}
-                {(m === "selected" || m === "regenerate_selected") && selectedIds ? ` (${selectedIds.length})` : ""}
+                {(m === "selected" || m === "regenerate_selected") && selectedIds ? ` (${selectedIds.length} ticked)` : ""}
               </option>
             ))}
           </Select>
-        )}
-        <Button
-          size="sm"
-          variant="primary"
-          loading={busy}
-          disabled={!ai.configured || !!blocked || active}
-          title={!ai.configured ? `No AI provider configured${ai.missing.length ? ` (missing ${ai.missing.join(", ")})` : ""}. Use Manual AI import or configure a provider in Settings.` : blocked || (active ? "A job is already running" : "")}
-          onClick={() => start(false)}
-        >
-          Run with AI
-        </Button>
-        <Button size="sm" variant="outline" disabled={!!blocked} title={blocked || "Copy a structured prompt into any AI tool you have access to, then paste the JSON response back."} onClick={() => setManualOpen(true)}>
-          <ClipboardPaste className="h-3.5 w-3.5" /> Manual AI import
-        </Button>
-      </div>
-      {!ai.configured && !compact && <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">AI provider not configured - &quot;Run with AI&quot; is unavailable. Manual structured import works without an API key; imported results are labelled as manual imports.</p>}
-      {blocked && ai.configured && <p className="mt-2 text-[11px] text-slate-500">{blocked}</p>}
-      {jobs.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {jobs.slice(0, compact ? 1 : 3).map((j) => (
-            <JobRow key={j.id} job={j} onChange={load} />
-          ))}
+          <span className="text-slate-500">Items you already reviewed or approved are never overwritten.</span>
+        </div>
+      )}
+      {blocked && !readOnly && <p className="mt-1.5 text-[11px] text-slate-500">{blocked}</p>}
+      {!blocked && needsSelection && selCount > 0 && <p className="mt-1.5 text-[11px] text-brand-700 dark:text-brand-100">Will use the {selCount} row(s) you ticked in the table. Untick them to process everything not done yet.</p>}
+      {latest && (
+        <div className="mt-2.5 space-y-2">
+          <JobRow job={latest} onChange={load} />
+          {jobs.length > 1 && (
+            <button className="text-[11px] text-slate-500 underline" onClick={() => setShowHistory(!showHistory)}>
+              {showHistory ? "Hide earlier runs" : `Show earlier runs (${jobs.length - 1})`}
+            </button>
+          )}
+          {showHistory && jobs.slice(1).map((j) => <JobRow key={j.id} job={j} onChange={load} />)}
         </div>
       )}
       <Dialog
         open={!!confirm}
         onClose={() => setConfirm(null)}
-        title="Confirm large AI job"
+        title="This is a large job"
         footer={
           <>
             <Button onClick={() => setConfirm(null)}>Cancel</Button>
             <Button variant="primary" loading={busy} onClick={() => start(true)}>
-              Start job
+              Start
             </Button>
           </>
         }
       >
         <p className="text-sm">
-          This will send <b>{confirm?.records}</b> records in <b>{confirm?.batches}</b> batches to <b>{ai.provider}</b> ({ai.model}). Provider usage is billed by your provider account; no cost estimate is shown because pricing is not
-          configured. Records with existing valid outputs are reused from cache.
+          <b>{confirm?.records}</b> items will be sent to <b>{ai.provider}</b> in <b>{confirm?.batches}</b> batches. Your AI provider bills this usage. Items that were already processed with the same input are reused for free.
         </p>
       </Dialog>
       {manualOpen && <ManualImportDialog onClose={() => setManualOpen(false)} input={input(true)} title={title} />}
@@ -192,15 +225,15 @@ function JobRow({ job, onChange }: { job: Job; onChange: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge status={job.status} />
         <span className="text-slate-600 dark:text-slate-300">
-          {job.processedRecords}/{job.totalRecords} processed · {job.successfulRecords} ok · {job.failedRecords} failed
+          {activeJob ? `${job.processedRecords} of ${job.totalRecords} done` : `${job.successfulRecords} saved${job.failedRecords ? `, ${job.failedRecords} not saved` : ""}`}
         </span>
         <span className="text-slate-400">
-          {job.provider === "manual_import" ? "manual import" : `${job.provider} ${job.model}`} · {new Date(job.createdAt).toLocaleString()}
+          {job.provider === "manual_import" ? "pasted result" : job.provider} · {new Date(job.createdAt).toLocaleString()}
         </span>
         <div className="ml-auto flex gap-1">
           {job.errorLog.length > 0 && (
             <Button size="xs" variant="ghost" onClick={() => setShowLog(!showLog)}>
-              {showLog ? "Hide log" : `Log (${job.errorLog.length})`}
+              {showLog ? "Hide details" : "Details"}
             </Button>
           )}
           {activeJob && (
@@ -212,7 +245,7 @@ function JobRow({ job, onChange }: { job: Job; onChange: () => void }) {
                 onChange();
               }}
             >
-              <XCircle className="h-3 w-3" /> Cancel
+              <XCircle className="h-3 w-3" /> Stop
             </Button>
           )}
           {["failed", "partially_completed", "cancelled"].includes(job.status) && job.provider !== "manual_import" && (
@@ -224,7 +257,7 @@ function JobRow({ job, onChange }: { job: Job; onChange: () => void }) {
                 onChange();
               }}
             >
-              <RefreshCw className="h-3 w-3" /> Retry failed / resume
+              <RefreshCw className="h-3 w-3" /> Try again
             </Button>
           )}
         </div>
@@ -255,11 +288,14 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
   const [error, setError] = useState("");
   const [response, setResponse] = useState("");
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [separate, setSeparate] = useState(false);
   const [result, setResult] = useState<{ ok: number; failed: number; messages: string[] } | null>(null);
 
   const loadPrompt = useCallback(async () => {
     setError("");
     setPrompt(null);
+    setCopied(false);
     try {
       setPrompt(await rpc("ai.manualPrompt", input));
     } catch (e) {
@@ -271,93 +307,124 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
     loadPrompt();
   }, [loadPrompt]);
 
+  const combined = prompt ? `${prompt.system}\n\n---\n\n${prompt.user}` : "";
+
   return (
     <Dialog
       open
-      wide="xl"
+      wide
       onClose={onClose}
-      title={`Manual AI import - ${title}`}
-      description="Copy the system instruction and the input into an AI tool your team is licensed to use, then paste the JSON reply. The response is validated against the same schema and ID checks as live AI jobs and is stored as a manual import (not as an AI-generated result of this application)."
+      title={title}
+      description="No API key needed: use any AI chat you already have (ChatGPT, Claude, Gemini)."
       footer={
         <>
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{result ? "Done" : "Cancel"}</Button>
           {result && prompt && prompt.remaining > 0 && (
             <Button
+              variant="primary"
               onClick={() => {
                 setResult(null);
                 setResponse("");
                 loadPrompt();
               }}
             >
-              Next batch ({prompt.remaining} remaining)
+              Next batch ({prompt.remaining} items left)
             </Button>
           )}
-          <Button
-            variant="primary"
-            loading={busy}
-            disabled={!prompt || !response.trim() || !!result}
-            onClick={async () => {
-              if (!prompt) return;
-              setBusy(true);
-              try {
-                const r = await rpc<{ ok: number; failed: number; messages: string[] }>("ai.manualApply", { ...input, recordIds: prompt.recordIds, params: prompt.params, responseText: response });
-                setResult(r);
-                push({ kind: r.failed ? "info" : "success", title: `Imported: ${r.ok} applied, ${r.failed} failed` });
-                router.refresh();
-              } catch (e) {
-                push({ kind: "error", title: "Import rejected", detail: (e as Error).message });
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Validate and apply
-          </Button>
+          {!result && (
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!prompt || !response.trim()}
+              onClick={async () => {
+                if (!prompt) return;
+                setBusy(true);
+                try {
+                  const r = await rpc<{ ok: number; failed: number; messages: string[] }>("ai.manualApply", { ...input, recordIds: prompt.recordIds, params: prompt.params, responseText: response });
+                  setResult(r);
+                  push({ kind: r.failed ? "info" : "success", title: `Saved ${r.ok} item(s)${r.failed ? `, ${r.failed} skipped` : ""}` });
+                  router.refresh();
+                } catch (e) {
+                  push({ kind: "error", title: "That answer could not be used", detail: (e as Error).message });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Save result
+            </Button>
+          )}
         </>
       }
     >
       {error && <Notice tone="error">{error}</Notice>}
-      {!prompt && !error && <p className="text-sm text-slate-500">Preparing structured prompt...</p>}
-      {prompt && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-3">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <Label>1. System instruction (prompt template v{prompt.version})</Label>
-                <Button size="xs" onClick={async () => push({ kind: (await copyText(prompt.system)) ? "success" : "error", title: "Copied system instruction" })}>
-                  <Copy className="h-3 w-3" /> Copy
-                </Button>
-              </div>
-              <Textarea readOnly value={prompt.system} className="h-40 font-mono text-[11px]" />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <Label>2. Input ({prompt.recordIds.length} records in this batch)</Label>
-                <Button size="xs" onClick={async () => push({ kind: (await copyText(prompt.user)) ? "success" : "error", title: "Copied input" })}>
-                  <Copy className="h-3 w-3" /> Copy
-                </Button>
-              </div>
-              <Textarea readOnly value={prompt.user} className="h-56 font-mono text-[11px]" />
-            </div>
-          </div>
+      {!prompt && !error && <p className="text-sm text-slate-500">Preparing…</p>}
+      {prompt && !result && (
+        <div className="space-y-4">
           <div>
-            <Label>3. Paste the JSON response</Label>
-            <Textarea value={response} onChange={(e) => setResponse(e.target.value)} className="h-[420px] font-mono text-[11px]" placeholder='{"results": [...]}' />
-            {result && (
-              <div className="mt-2 space-y-1">
-                <Notice tone={result.failed ? "warn" : "ok"}>
-                  Applied {result.ok}, failed {result.failed}.
-                </Notice>
-                {result.messages.length > 0 && (
-                  <ul className="max-h-32 overflow-y-auto text-[11px] text-slate-600">
-                    {result.messages.map((m, i) => (
-                      <li key={i}>• {m}</li>
-                    ))}
-                  </ul>
-                )}
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[11px] font-semibold text-white">1</span>
+              <span className="text-sm font-medium">Copy this and paste it into a new ChatGPT / Claude / Gemini chat</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                onClick={async () => {
+                  const ok = await copyText(combined);
+                  setCopied(ok);
+                  push({ kind: ok ? "success" : "error", title: ok ? "Copied - now paste it into the AI chat" : "Copy failed - select the text below and copy it manually" });
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" /> {copied ? "Copied ✓" : "Copy prompt"}
+              </Button>
+              <span className="text-xs text-slate-500">
+                {prompt.recordIds.length} item(s) in this batch{prompt.remaining > 0 ? `, ${prompt.remaining} more after this` : ""}.
+              </span>
+              <button className="ml-auto text-xs text-slate-500 underline" onClick={() => setSeparate(!separate)}>
+                {separate ? "Show as one block" : "Show instruction and data separately"}
+              </button>
+            </div>
+            {separate ? (
+              <div className="mt-2 grid gap-2 md:grid-cols-2">
+                <div>
+                  <Label>Instruction (use as system prompt if your tool supports it)</Label>
+                  <Textarea readOnly value={prompt.system} className="h-40 font-mono text-[11px]" />
+                </div>
+                <div>
+                  <Label>Data</Label>
+                  <Textarea readOnly value={prompt.user} className="h-40 font-mono text-[11px]" />
+                </div>
               </div>
+            ) : (
+              <Textarea readOnly value={combined} className="mt-2 h-32 font-mono text-[11px]" onFocus={(e) => e.currentTarget.select()} />
             )}
           </div>
+          <div>
+            <div className="mb-1.5 flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[11px] font-semibold text-white">2</span>
+              <span className="text-sm font-medium">Paste the AI&apos;s full answer here</span>
+            </div>
+            <Textarea value={response} onChange={(e) => setResponse(e.target.value)} className="h-40 font-mono text-[11px]" placeholder="Paste the whole reply - extra text around the JSON is fine." />
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[11px] font-semibold text-white">3</span>
+            Click <b>Save result</b>. The app checks the answer before saving and labels it as a pasted result.
+          </div>
+        </div>
+      )}
+      {result && (
+        <div className="space-y-2">
+          <Notice tone={result.failed ? "warn" : "ok"}>
+            Saved {result.ok} item(s){result.failed ? `; ${result.failed} could not be used (details below)` : ""}.
+          </Notice>
+          {result.messages.length > 0 && (
+            <ul className="max-h-40 overflow-y-auto text-xs text-slate-600 dark:text-slate-300">
+              {result.messages.map((m, i) => (
+                <li key={i}>• {m}</li>
+              ))}
+            </ul>
+          )}
+          {prompt && prompt.remaining > 0 && <p className="text-xs text-slate-500">Click “Next batch” to continue with the remaining items.</p>}
         </div>
       )}
     </Dialog>

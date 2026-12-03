@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { History, Merge, Plus, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { History, Merge } from "lucide-react";
+import { StepGuide, MoreMenu } from "@/components/step-guide";
 import { Badge, Button, Card, Checkbox, ConfirmDialog, Dialog, Field, Input, Notice, PageHeader, Select, Stat, Tabs, TagInput, Textarea, humanize } from "@/components/ui";
 import { DataTable, EditableText } from "@/components/data-table";
 import { ImportWizard } from "@/components/import-wizard";
@@ -13,6 +15,7 @@ type E = any;
 
 export function EntityMaster({ client, project, entities, suggestions, reconcile }: { client: any; project: { id: string; name: string }; entities: E[]; suggestions: any[]; reconcile: any }) {
   const { run, busy } = useAction();
+  const router = useRouter();
   const [tab, setTab] = useState("entities");
   const [statusAction, setStatusAction] = useState<{ ids: string[]; action: "approve" | "exclude" | "restore" | "reset_pending" } | null>(null);
   const [merge, setMerge] = useState<string[] | null>(null);
@@ -34,36 +37,37 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
   return (
     <>
       <PageHeader
-        eyebrow={`${client.name} · client entity set (shared by all ${client.name} projects)`}
-        title="Entity Master"
-        description="Client-approved entity set derived from the master library. Approve, exclude, edit, merge or restore explicitly; AI changes are only ever suggestions. Entities are not keywords and not blog topics."
+        eyebrow={`${client.name} · shared by all ${client.name} projects`}
+        title="Entities"
         actions={
           <>
-            <Button onClick={() => setImp("approved_entities")}>
-              <Upload className="h-3.5 w-3.5" /> Import approved list
-            </Button>
-            <Button onClick={() => setImp("exclusions")}>
-              <Upload className="h-3.5 w-3.5" /> Import exclusions
-            </Button>
-            <Button onClick={() => setAddOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Add entity
-            </Button>
+            <MoreMenu
+              items={[
+                { label: "Add an entity", onClick: () => setAddOpen(true) },
+                { label: "Get entities from a library", hint: "Copies a published industry library into this client", onClick: () => router.push(`/clients/${cid}?tab=entityset`) },
+                { label: "Import approved list (Excel/CSV)", onClick: () => setImp("approved_entities") },
+                { label: "Import exclusion list (Excel/CSV)", onClick: () => setImp("exclusions") },
+              ]}
+            />
             <Button variant="success" loading={busy === "entities.approveSet"} onClick={() => run("entities.approveSet", { clientId: cid }, { success: "Entity set approved", key: "entities.approveSet" })} disabled={client.entitySetStatus === "approved" && !counts.pending}>
               {client.entitySetStatus === "approved" ? "Entity set approved" : "Approve entity set"}
             </Button>
           </>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        <Stat label="Master entities" value={counts.masterCount ?? "n/a"} />
-        <Stat label="Client set" value={counts.clientTotal} />
+      <StepGuide step="entities" />
+      <div className="mb-2 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Entities" value={counts.clientTotal} />
         <Stat label="Approved" value={counts.approved} tone="ok" />
-        <Stat label="Pending review" value={counts.pending} tone={counts.pending ? "warn" : undefined} />
-        <Stat label="Excluded" value={counts.excluded} hint={`${counts.uniqueExcludedIds} unique IDs`} />
-        <Stat label="Merged" value={counts.merged} />
-        <Stat label="Added (non-master)" value={counts.added} />
-        <Stat label="Set status" value={<Badge status={client.entitySetStatus === "in_review" ? "requires_review" : client.entitySetStatus} />} />
+        <Stat label="Waiting for review" value={counts.pending} tone={counts.pending ? "warn" : undefined} />
+        <Stat label="Excluded" value={counts.excluded} />
       </div>
+      <details className="mb-3 text-[11px] text-slate-500">
+        <summary className="cursor-pointer">More numbers</summary>
+        <p className="mt-1">
+          In the source library: {counts.masterCount ?? "n/a"} · merged: {counts.merged} · added by you / prompts: {counts.added} · unique excluded IDs: {counts.uniqueExcludedIds} · entity set: {client.entitySetStatus === "approved" ? "approved" : "not approved yet"}
+        </p>
+      </details>
       {reconcile.discrepancies.map((d: string, i: number) => (
         <div key={i} className="mb-2">
           <Notice tone="warn">{d}</Notice>
@@ -71,7 +75,7 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
       ))}
       {entities.length === 0 && (
         <Notice tone="info">
-          No entities yet. Derive them from a published library on the <Link className="underline" href={`/clients/${cid}`}>client page</Link> (Entity set source tab), import an approved list, or add entities manually.
+          No entities yet. <Link className="font-medium underline" href={`/clients/${cid}?tab=entityset`}>Get entities from a library</Link>, or use More → import / add.
         </Notice>
       )}
       <Tabs
@@ -79,9 +83,9 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
         onChange={setTab}
         tabs={[
           { key: "entities", label: "Entities", count: entities.length },
-          { key: "attributes", label: "Pending attributes", count: pendingAttrs.length },
-          { key: "suggestions", label: "AI suggestions", count: pendingSugg.length },
-          { key: "ai", label: "AI assistance" },
+          { key: "attributes", label: "Suggested attributes", count: pendingAttrs.length },
+          { key: "suggestions", label: "Suggested merges", count: pendingSugg.length },
+          { key: "ai", label: "AI helpers" },
         ]}
       />
       <div className="mt-3">
@@ -116,11 +120,9 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
                 >
                   <Merge className="h-3 w-3" /> Merge…
                 </Button>
-                <Button size="xs" variant="ghost" onClick={() => setSelected(ids)}>
-                  Use selection for AI
-                </Button>
               </>
             )}
+            onSelectionChange={setSelected}
             columns={[
               { key: "code", header: "ID", value: (r) => r.code, width: 60 },
               {
@@ -258,9 +260,8 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
         )}
         {tab === "ai" && (
           <div className="grid gap-3 lg:grid-cols-2">
-            <AiPanel operation="attribute_generation" title="Attribute Generation" description="Proposes attributes for entities without any; results wait in Pending attributes." clientId={cid} modes={["missing_only", "full", "selected"]} selectedIds={selected} />
-            <AiPanel operation="entity_dedup" title="Entity Deduplication Suggestions" description="Per family. Suggestions only - never applied automatically." clientId={cid} modes={["full"]} />
-            {selected.length > 0 && <Notice tone="info">{selected.length} entities selected from the table for &quot;selected&quot; mode.</Notice>}
+            <AiPanel operation="attribute_generation" title="Suggest attributes" description="Adds suggested attributes (size, price…) for you to approve in “Suggested attributes”." clientId={cid} modes={["missing_only", "full", "selected"]} selectedIds={selected} buttonLabel="Suggest" />
+            <AiPanel operation="entity_dedup" title="Find duplicates" description="Suggests merges or removals. Nothing changes until you accept in “Suggested merges”." clientId={cid} modes={["full"]} buttonLabel="Check" />
           </div>
         )}
       </div>

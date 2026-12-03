@@ -3,14 +3,28 @@ import { pageCtx, plain } from "@/server/page";
 import { agencyDashboard } from "@/server/services/dashboard";
 import { Badge, Card, EmptyState, PageHeader, Stat } from "@/components/ui";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Home" };
 
 export default async function DashboardPage() {
   const ctx = await pageCtx();
   const d = plain(await agencyDashboard(ctx));
   return (
     <>
-      <PageHeader title="Agency dashboard" description="Planning metrics across all clients. No SEO metrics (volumes, traffic, rankings) are produced by this application." />
+      <PageHeader title="Home" description="Overview of all clients and projects." />
+      <div className="mb-5 rounded-lg border border-brand-100 bg-brand-50/60 p-4 dark:border-slate-700 dark:bg-slate-900">
+        <div className="text-sm font-semibold">How it works</div>
+        <ol className="mt-2 grid gap-2 text-[13px] md:grid-cols-3">
+          <li>
+            <b>1. Create a client</b> on the <Link className="text-brand-700 underline dark:text-brand-100" href="/clients">Clients</Link> page.
+          </li>
+          <li>
+            <b>2. Add a project</b> (a city, outlet or product) and pick it in the box at the top.
+          </li>
+          <li>
+            <b>3. Follow the numbered steps</b> in the left menu. Each page tells you what to do next and ends with an Excel export.
+          </li>
+        </ol>
+      </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Clients" value={d.totals.clients} />
         <Stat label="Projects" value={d.totals.projects} />

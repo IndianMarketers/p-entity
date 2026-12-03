@@ -1,7 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
-import { Badge, Button, Card, Dialog, Input, KV, PageHeader, Select, Stat } from "@/components/ui";
+import { ArrowRight, Trash2 } from "lucide-react";
+import { Badge, Button, Card, Dialog, Input, KV, PageHeader, Select, Stat, cn } from "@/components/ui";
+import { STEPS, STATUS_TEXT, combineStatus, nextStep, stepHref, type StepStatus } from "@/lib/steps";
 import { Stepper, type StageRow } from "@/components/stepper";
 import { ProjectForm, PROJECT_TYPES } from "@/components/project-form";
 import { useAction } from "@/components/rpc";
@@ -13,7 +15,12 @@ export function ProjectOverview({ project, client, stages, counts, pages }: { pr
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
   const [ptype, setPtype] = useState("city_page");
-  const optional = stages.filter((s) => s.optional);
+  const optional = stages.filter((s) => s.optional && s.key !== "new_entity_review");
+  const byKey = Object.fromEntries(stages.map((s) => [s.key, s.status]));
+  const statuses = Object.fromEntries(STEPS.map((s) => [s.key, combineStatus(s.stages.map((k) => byKey[k] ?? "not_started"))])) as Record<string, StepStatus>;
+  const next = nextStep(statuses);
+  const nextIdx = STEPS.indexOf(next);
+  const allDone = STEPS.every((s) => ["done", "skipped"].includes(statuses[s.key]));
   return (
     <>
       <PageHeader
@@ -26,10 +33,43 @@ export function ProjectOverview({ project, client, stages, counts, pages }: { pr
         }
         actions={<Button onClick={() => setEdit(true)}>Edit project</Button>}
       />
-      <Card title="Workflow" description="Statuses are derived from stored data. Dependent stages are marked Outdated when an upstream approved dataset changes; nothing is regenerated silently.">
-        <Stepper stages={stages} projectId={project.id} clientId={client.id} />
+      <div className="mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-brand-200 bg-brand-50 p-4 dark:border-slate-700 dark:bg-slate-900">
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-medium text-brand-700 dark:text-brand-100">{allDone ? "All steps done" : `Continue with step ${nextIdx + 1} of ${STEPS.length}`}</div>
+          <div className="text-base font-semibold">{next.label}</div>
+          <div className="text-[13px] text-slate-600 dark:text-slate-300">{next.what}</div>
+        </div>
+        <Link href={stepHref(next, project.id, client.id)} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800">
+          {allDone ? "Open export" : "Continue"} <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+      <Card title="Steps" description="Click any step to open it. Statuses update automatically from your work.">
+        <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {STEPS.map((s, i) => {
+            const st = statuses[s.key];
+            return (
+              <li key={s.key}>
+                <Link
+                  href={stepHref(s, project.id, client.id)}
+                  className={cn(
+                    "flex h-full flex-col rounded-md border p-2.5 hover:border-brand-300",
+                    s.key === next.key && !allDone ? "border-brand-500 ring-1 ring-brand-200" : "border-slate-200 dark:border-slate-700",
+                  )}
+                >
+                  <span className="text-[12px] font-medium">
+                    {i + 1}. {s.label}
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-500">
+                    {STATUS_TEXT[st]}
+                    {s.optional && " · optional"}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
         <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-          <span className="font-medium text-slate-600">Optional modules:</span>
+          <span className="font-medium text-slate-600">Don&apos;t need an optional step?</span>
           {optional.map((s) => (
             <label key={s.key} className="flex items-center gap-1.5">
               <input
@@ -41,6 +81,12 @@ export function ProjectOverview({ project, client, stages, counts, pages }: { pr
             </label>
           ))}
         </div>
+        <details className="mt-3 text-xs text-slate-500">
+          <summary className="cursor-pointer">Detailed workflow status (12 internal stages)</summary>
+          <div className="mt-2">
+            <Stepper stages={stages} projectId={project.id} clientId={client.id} />
+          </div>
+        </details>
       </Card>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <Stat label="Approved entities" value={counts.approvedEntities} />

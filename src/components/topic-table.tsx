@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { History, Pencil } from "lucide-react";
 import { Badge, Button, Dialog, Field, Input, Notice, Select, Textarea, humanize } from "./ui";
@@ -17,21 +17,21 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
     { key: "code", header: "Topic ID", value: (r) => r.code, width: 64 },
     { key: "client", header: "Client", value: (r) => r.client, hidden: true },
     { key: "project", header: "Project", value: (r) => r.project, hidden: true },
-    { key: "context", header: "Context", value: (r) => r.contextLabel, hidden: compact, filter: true },
+    { key: "context", header: "Context", value: (r) => r.contextLabel, hidden: true, filter: true },
     { key: "type", header: "Topic type", value: (r) => (r.topicType === "generic" ? "Generic" : "Context-specific"), filter: true },
-    { key: "family", header: "Entity family", value: (r) => r.primary?.family ?? "", filter: true },
+    { key: "family", header: "Entity family", value: (r) => r.primary?.family ?? "", filter: true, hidden: true },
     { key: "primary", header: "Primary entity", value: (r) => r.primary?.name ?? "", filter: true, cell: (r) => <span className="font-medium">{r.primary?.name}</span> },
     { key: "pid", header: "Primary entity ID", value: (r) => r.primary?.code ?? "", hidden: true },
     { key: "weight", header: "Primary weight %", value: (r) => r.primaryWeight ?? -1, cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : <span className="tabular-nums">{r.primaryWeight}%</span>) },
-    { key: "supporting", header: "Supporting entities", value: (r) => r.supporting.map((s: any) => s.name).join("; "), width: 170, cell: (r) => <span className="text-xs">{r.supporting.map((s: any) => s.name).join("; ")}</span> },
-    { key: "count", header: "Entity count", value: (r) => r.entityCount },
+    { key: "supporting", header: "Supporting entities", value: (r) => r.supporting.map((s: any) => s.name).join("; "), width: 170, hidden: true, cell: (r) => <span className="text-xs">{r.supporting.map((s: any) => s.name).join("; ")}</span> },
+    { key: "count", header: "Entity count", value: (r) => r.entityCount, hidden: true },
     { key: "attr", header: "Attribute / relationship", value: (r) => r.attribute, hidden: compact },
     { key: "instances", header: "Named context instances", value: (r) => r.contexts.map((c: any) => c.name).join("; "), hidden: true },
-    { key: "genre", header: "Content genre", value: (r) => r.contentGenre, filter: true },
-    { key: "broad", header: "Broad topic", value: (r) => r.broadTopic, width: 140 },
+    { key: "genre", header: "Content genre", value: (r) => r.contentGenre, filter: true, hidden: compact },
+    { key: "broad", header: "Broad topic", value: (r) => r.broadTopic, width: 140, hidden: true },
     { key: "medium", header: "Medium topic", value: (r) => r.mediumTopic, width: 170 },
     { key: "narrow", header: "Narrow topic", value: (r) => r.narrowTopic, width: 260, cell: (r) => <span className="font-medium">{r.narrowTopic}</span> },
-    { key: "depth", header: "Topic depth", value: (r) => r.topicDepth, filter: true, hidden: compact },
+    { key: "depth", header: "Topic depth", value: (r) => r.topicDepth, filter: true, hidden: true },
     { key: "intent", header: "Preliminary intent", value: (r) => r.searchIntent, filter: true, cell: (r) => <span className="text-xs">{humanize(r.searchIntent)}</span> },
     { key: "stage", header: "Buyer / customer stage", value: (r) => r.buyerStage, filter: true },
     {
@@ -51,12 +51,12 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
         </div>
       ),
     },
-    { key: "role", header: "Suggested content role", value: (r) => r.contentRole, filter: true, cell: (r) => <span className="text-xs">{humanize(r.contentRole)}</span> },
+    { key: "role", header: "Suggested content role", value: (r) => r.contentRole, filter: true, hidden: compact, cell: (r) => <span className="text-xs">{humanize(r.contentRole)}</span> },
     { key: "url", header: "Target destination URL", value: (r) => r.targetUrl, hidden: true },
     { key: "anchor", header: "Anchor concept", value: (r) => r.anchorConcept, hidden: true },
     { key: "relsrc", header: "Relationship source", value: (r) => r.relationshipSource, hidden: true },
     { key: "refs", header: "Source references", value: (r) => [r.relationshipCode, ...r.lineageCodes].filter(Boolean).join(", "), hidden: true },
-    { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` → ${r.mergedIntoCode}` : ""}</Badge> },
+    { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` â†’ ${r.mergedIntoCode}` : ""}</Badge> },
     {
       key: "review",
       header: "Review status",
@@ -109,13 +109,9 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
             <Button size="xs" variant="danger" onClick={() => run("topics.review", { projectId, ids, status: "rejected" }, { success: "Rejected" }).then(clear)}>
               Reject
             </Button>
-            {onSelect && (
-              <Button size="xs" onClick={() => onSelect(ids)}>
-                Use for AI ({ids.length})
-              </Button>
-            )}
           </>
         )}
+        onSelectionChange={onSelect}
         columns={columns}
       />
       {edit && <EditTopic topic={edit} projectId={projectId} prompts={prompts} stages={stages} genres={genres} onClose={() => setEdit(null)} />}
@@ -271,13 +267,13 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
                       ))}
                     </Select>
                     <Button size="xs" variant="ghost" onClick={() => setLinks(links.filter((_, j) => j !== i))}>
-                      ×
+                      Ã—
                     </Button>
                   </div>
                 );
               })}
             </div>
-            <Input className="mt-2" placeholder="Search prompts to link…" value={pq} onChange={(e) => setPq(e.target.value)} />
+            <Input className="mt-2" placeholder="Search prompts to linkâ€¦" value={pq} onChange={(e) => setPq(e.target.value)} />
             {pq && (
               <div className="mt-1 max-h-40 overflow-y-auto rounded border border-slate-200 text-xs dark:border-slate-700">
                 {prompts
@@ -301,7 +297,7 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
                   <input type="radio" name="primary" checked={t.isPrimary} onChange={() => setTargets(targets.map((x, j) => ({ ...x, isPrimary: j === i })))} /> primary
                 </label>
                 <Button size="xs" variant="ghost" onClick={() => setTargets(targets.filter((_, j) => j !== i))}>
-                  ×
+                  Ã—
                 </Button>
               </div>
             ))}

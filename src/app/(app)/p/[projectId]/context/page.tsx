@@ -2,7 +2,7 @@ import { projectPage, plain } from "@/server/page";
 import { contextState } from "@/server/services/context";
 import { ContextView } from "./context-view";
 
-export const metadata = { title: "Context Mapping" };
+export const metadata = { title: "Location / context" };
 
 export default async function ContextPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;

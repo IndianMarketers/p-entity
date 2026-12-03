@@ -2,7 +2,7 @@ import { projectPage, plain } from "@/server/page";
 import { weightingMatrix, frameworkState } from "@/server/services/weighting";
 import { WeightingView } from "./weighting-view";
 
-export const metadata = { title: "Entity Weighting" };
+export const metadata = { title: "Score entities" };
 
 export default async function WeightingPage({ params, searchParams }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ version?: string }> }) {
   const { projectId } = await params;

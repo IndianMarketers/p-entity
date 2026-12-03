@@ -46,10 +46,19 @@ async function create(): Promise<DB> {
 export async function getDb(): Promise<DB> {
   if (holder.db) return holder.db;
   if (!holder.init) {
-    holder.init = create().then((db) => {
-      holder.db = db;
-      return db;
-    });
+    holder.init = create().then(
+      (db) => {
+        holder.db = db;
+        return db;
+      },
+      (e) => {
+        // don't cache a failed open: the next request retries (e.g. after the data folder is restored)
+        holder.init = undefined;
+        if (dbKind() === "pglite")
+          console.error(`[db] Could not open the embedded database at ${process.env.PGLITE_DIR || "./data/pglite"}. It may be in use by another process (stop other scripts) or damaged (restore a backup, or move the folder away and run npm run db:migrate && npm run db:seed).`);
+        throw e;
+      },
+    );
   }
   return holder.init;
 }

@@ -9,6 +9,7 @@ import { AiPanel } from "@/components/ai-panel";
 import { ImportWizard } from "@/components/import-wizard";
 import { VBar } from "@/components/charts";
 import { useAction } from "@/components/rpc";
+import { StepGuide, MoreMenu } from "@/components/step-guide";
 import { calculateEntityWeight, assignPriorityBand, coverageDistribution, type MappingValue } from "@/lib/calc/weighting";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30,9 +31,10 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
   if (!matrix)
     return (
       <>
-        <PageHeader title="Entity Weighting" />
+        <PageHeader title="Score entities" />
+        <StepGuide step="weighting" />
         <Notice tone="warn">
-          No approved decision framework. Approve one on the <Link className="underline" href={`/p/${projectId}/variables`}>Decision Variables</Link> page first (weights must total exactly 100%).
+          First finish the previous step: approve your <Link className="font-medium underline" href={`/p/${projectId}/variables`}>decision factors</Link> (weights must add up to 100%).
         </Notice>
       </>
     );
@@ -58,7 +60,7 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
 
   const columns: Column<Row>[] = [
     { key: "code", header: "ID", value: (r) => r.entity.code, width: 56 },
-    { key: "family", header: "Family", value: (r) => r.entity.familyName, filter: true, hidden: false },
+    { key: "family", header: "Family", value: (r) => r.entity.familyName, filter: true, hidden: true },
     { key: "name", header: "Entity", value: (r) => r.entity.name, width: 150, cell: (r) => <span className="font-medium">{r.entity.name}</span> },
     { key: "attributes", header: "Attributes", value: (r) => r.attributes.join("; "), hidden: true },
     ...vars.map<Column<Row>>((v) => ({
@@ -89,11 +91,11 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
       },
     })),
     { key: "applicable", header: "Applicable variables", value: (r) => vars.filter((v) => r.mappings[v.id].value === "yes").map((v) => v.code).join(", "), hidden: true },
-    { key: "count", header: "Var. count", value: (r) => r.result.variableCount, cell: (r) => <span className="tabular-nums">{r.result.variableCount}</span> },
-    { key: "cov", header: "Var. coverage", value: (r) => r.result.variableCoverage, cell: (r) => <span className="tabular-nums">{r.result.variableCoverage.toFixed(0)}%</span> },
+    { key: "count", header: "Yes count", value: (r) => r.result.variableCount, cell: (r) => <span className="tabular-nums">{r.result.variableCount}</span> },
+    { key: "cov", header: "Variable coverage", value: (r) => r.result.variableCoverage, hidden: true, cell: (r) => <span className="tabular-nums">{r.result.variableCoverage.toFixed(0)}%</span> },
     {
       key: "wdc",
-      header: "Weighted decision coverage",
+      header: "Score (weighted coverage)",
       value: (r) => r.result.weightedCoverage,
       cell: (r) => (
         <span className={cn("font-semibold tabular-nums", !r.result.isComplete && "text-slate-400")} title={r.result.isComplete ? "All variables reviewed" : "Preliminary: some variables are unreviewed (not treated as No)"}>
@@ -102,7 +104,7 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
       ),
     },
     { key: "crit", header: "Criticality", value: (r) => r.entity.criticality, hidden: true, cell: (r) => <span className="text-xs">{humanize(r.entity.criticality)}</span> },
-    { key: "band", header: "Priority band", value: (r) => assignPriorityBand(r.result.weightedCoverage, bands, r.result.isComplete), filter: true },
+    { key: "band", header: "Priority band", value: (r) => assignPriorityBand(r.result.weightedCoverage, bands, r.result.isComplete), filter: true, hidden: bands.length === 0 },
     {
       key: "reason",
       header: "Mapping reasoning",
@@ -154,9 +156,9 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
   return (
     <>
       <PageHeader
-        eyebrow={`${client.name} · framework v${matrix.version.version} (${matrix.version.status})`}
-        title="Entity Weighting"
-        description="Binary applicability per decision variable. Variable Count, Variable Coverage and Weighted Decision Coverage are calculated by deterministic application code - never by AI, never from prompt counts. Weighting controls research attention, not article quantity."
+        eyebrow={`${client.name} · factors version ${matrix.version.version}`}
+        title="Score entities"
+        description="Click a cell to cycle Yes → No → ? . The score updates instantly."
         actions={
           <>
             {versions.length > 1 && (
@@ -168,14 +170,11 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
                 ))}
               </Select>
             )}
-            {!readOnly && (
-              <Button onClick={() => setImp(true)} disabled={!!busy}>
-                Import existing weightings
-              </Button>
-            )}
+            {!readOnly && <MoreMenu items={[{ label: "Import existing Yes/No scores (Excel/CSV)", onClick: () => setImp(true) }]} />}
           </>
         }
       />
+      <StepGuide step="weighting" />
       {readOnly && <Notice tone="info">This is a superseded framework version. Its historical scores are read-only and remain associated with this version.</Notice>}
       {!readOnly &&
         versions
@@ -200,8 +199,8 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
         <div className="mb-4">
           <AiPanel
             operation="variable_mapping"
-            title="Entity-Variable Applicability Mapping"
-            description="AI suggests Yes/No + reason per variable. Suggestions never overwrite values you set and must be confirmed. The app calculates all percentages."
+            title="Fill Yes / No with AI"
+            description="AI suggests Yes/No with a reason. It never overwrites cells you set; you confirm its suggestions."
             clientId={client.id}
             modes={["missing_only", "selected", "regenerate_selected", "full"]}
             selectedIds={selected}
@@ -219,9 +218,6 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
             ? undefined
             : (ids, clear) => (
                 <>
-                  <Button size="xs" onClick={() => setSelected(ids)}>
-                    Use for AI ({ids.length})
-                  </Button>
                   <Button size="xs" onClick={() => run("weighting.confirm", { clientId: client.id, versionId: matrix.version.id, entityIds: ids }, { success: (n: number) => `${n} values confirmed` })}>
                     Confirm AI values
                   </Button>
@@ -250,9 +246,10 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
               )
         }
         columns={columns}
+        onSelectionChange={setSelected}
       />
       <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500">
-        <Info className="h-3 w-3" /> * = preliminary (unreviewed variables are not treated as No). Dashed purple outline = AI suggestion awaiting confirmation. Weighted Decision Coverage = sum of fixed weights of variables marked Yes (not normalised).
+        <Info className="h-3 w-3" /> Score = sum of the weights marked Yes. * = not finished (some cells still “?”). Dashed purple outline = suggestion you haven&apos;t confirmed yet.
       </p>
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card title="Weighted decision coverage distribution" description="Only fully mapped entities. Use it to configure bands - bands are not scientifically validated thresholds.">

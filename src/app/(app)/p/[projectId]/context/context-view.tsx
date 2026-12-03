@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Globe, Link2, Plus, Upload } from "lucide-react";
+import { Globe, Link2, Plus } from "lucide-react";
+import { StepGuide, MoreMenu } from "@/components/step-guide";
 import { Badge, Button, Card, Dialog, Field, Input, Notice, PageHeader, Select, Stat, Tabs, TagInput, Textarea, humanize, Checkbox } from "@/components/ui";
 import { DataTable, EditableText } from "@/components/data-table";
 import { ImportWizard } from "@/components/import-wizard";
@@ -34,13 +35,10 @@ export function ContextView({ project, client, instances, sources, applicability
     <>
       <PageHeader
         eyebrow={`${client.name} / ${project.name}`}
-        title="Context Mapping"
-        description="Converts the generic approved entity framework into a project-specific context layer: named contextual instances (e.g. MIHAN → Employment Hub) and entity applicability. Generic entities are never duplicated or deleted. Unsourced facts stay Requires Verification."
+        title="Location / context"
         actions={
           <>
-            <Button onClick={() => setImp(true)}>
-              <Upload className="h-3.5 w-3.5" /> Import context research
-            </Button>
+            <MoreMenu items={[{ label: "Import research spreadsheet", onClick: () => setImp(true) }]} />
             <Button
               variant="success"
               loading={busy === "context.approve"}
@@ -52,8 +50,9 @@ export function ContextView({ project, client, instances, sources, applicability
           </>
         }
       />
-      {skipped && <Notice tone="info">Context mapping is skipped for this project: only generic topics can be generated.</Notice>}
-      {!approved && !skipped && <Notice tone="warn">Context-specific topics require an approved context layer. Any change after approval re-opens it and marks context-specific topics as potentially outdated.</Notice>}
+      <StepGuide step="context" />
+      {skipped && <Notice tone="info">This step is skipped for this project, so only general (non-local) topics will be generated.</Notice>}
+      {!approved && !skipped && <Notice tone="info">Until you approve this step, only general (non-local) topics are generated. Editing after approval re-opens it.</Notice>}
       <div className="my-4 grid grid-cols-2 gap-3 md:grid-cols-6">
         <Stat label="Context instances" value={instances.length} hint={`${instances.filter((i) => i.reviewStatus === "approved").length} approved`} />
         <Stat label="Applicable" value={counts.applicable} tone="ok" />
@@ -66,8 +65,8 @@ export function ContextView({ project, client, instances, sources, applicability
         value={tab}
         onChange={setTab}
         tabs={[
-          { key: "applicability", label: "Entity applicability", count: applicability.length },
-          { key: "instances", label: "Named context instances", count: instances.length },
+          { key: "applicability", label: "Which entities apply here", count: applicability.length },
+          { key: "instances", label: "Named local things", count: instances.length },
           { key: "sources", label: "Sources", count: sources.length },
         ]}
       />
@@ -77,8 +76,8 @@ export function ContextView({ project, client, instances, sources, applicability
             <div className="mb-3">
               <AiPanel
                 operation="context_applicability"
-                title="Context Applicability Mapping"
-                description="AI suggests Applicable / Conditional / Not Applicable / Requires Review. User-confirmed values are never overwritten; suggestions must be confirmed."
+                title="Decide applicability with AI"
+                description="Suggests Applicable / Conditional / Not applicable for each entity. You confirm; your own choices are never overwritten."
                 projectId={pid}
                 modes={["missing_only", "selected", "regenerate_selected", "full"]}
                 selectedIds={selected}
@@ -89,11 +88,9 @@ export function ContextView({ project, client, instances, sources, applicability
               rowId={(r) => r.entity.id}
               storageKey="applicability"
               dense
+              onSelectionChange={setSelected}
               bulkActions={(ids, clear) => (
                 <>
-                  <Button size="xs" onClick={() => setSelected(ids)}>
-                    Use for AI ({ids.length})
-                  </Button>
                   <Button size="xs" onClick={() => run("context.confirmApplicability", { projectId: pid, entityIds: ids }, { success: "Confirmed" }).then(clear)}>
                     Confirm AI values
                   </Button>
@@ -135,8 +132,9 @@ export function ContextView({ project, client, instances, sources, applicability
             <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_auto]">
               <AiPanel
                 operation="context_candidates"
-                title="Context Candidate Generation"
-                description={ai.grounding ? "Search grounding is available: tick to let the provider search; only returned source URLs are kept." : "No search grounding configured: the model has NOT browsed the web. Proposals are labelled Requires Verification; any URL not present in your sources is discarded."}
+                title="Suggest local things with AI"
+                description={ai.grounding ? "Can search the web if ticked; only real returned sources are kept." : "The AI does not browse the web here, so every suggestion is marked “Requires Verification” until you add a source."}
+                buttonLabel="Suggest"
                 projectId={pid}
                 params={{ grounding: grounding && ai.grounding }}
                 modes={["full", "selected"]}

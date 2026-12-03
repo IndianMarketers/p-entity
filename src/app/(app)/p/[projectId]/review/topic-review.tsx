@@ -6,6 +6,7 @@ import { AiPanel } from "@/components/ai-panel";
 import { TopicTable } from "@/components/topic-table";
 import { useAction } from "@/components/rpc";
 import { useApp } from "@/components/app-shell";
+import { StepGuide } from "@/components/step-guide";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function TopicReview({ initialTab, project, client, topics, prompts, stages, genres, clusters }: any) {
@@ -24,28 +25,26 @@ export function TopicReview({ initialTab, project, client, topics, prompts, stag
     <>
       <PageHeader
         eyebrow={`${client.name} / ${project.name}`}
-        title="Final Topic Review"
-        description="The structured topic universe after preliminary consolidation. Topics are unvalidated research hypotheses ready for manual SERP and SEMrush validation - not final blog recommendations."
+        title="Review & approve"
         actions={
           <a href={`/api/export?type=workbook&projectId=${pid}`} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-700 px-3 text-[13px] font-medium text-white hover:bg-brand-800">
             <Download className="h-3.5 w-3.5" /> Export workbook
           </a>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
-        <Stat label="Active candidates" value={topics.filter((t: any) => !["rejected", "superseded"].includes(t.reviewStatus) && !t.mergedIntoId).length} />
-        <Stat label="Approved for export" value={topics.filter((t: any) => t.reviewStatus === "approved_for_export").length} tone="ok" />
-        <Stat label="Needs review" value={topics.filter((t: any) => t.reviewStatus === "needs_review").length} />
+      <StepGuide step="review" />
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Topic ideas" value={topics.filter((t: any) => !["rejected", "superseded"].includes(t.reviewStatus) && !t.mergedIntoId).length} />
+        <Stat label="Approved" value={topics.filter((t: any) => t.reviewStatus === "approved_for_export").length} tone="ok" />
         <Stat label="Rejected" value={topics.filter((t: any) => t.reviewStatus === "rejected").length} tone="muted" />
-        <Stat label="Consolidated" value={topics.filter((t: any) => t.consolidationStatus === "consolidated").length} />
-        <Stat label="Groups to resolve" value={pending.length} tone={pending.length ? "warn" : undefined} />
+        <Stat label="Similar groups to check" value={pending.length} tone={pending.length ? "warn" : undefined} />
       </div>
       <Tabs
         value={tab}
         onChange={setTab}
         tabs={[
-          { key: "final", label: "Topic review" },
-          { key: "consolidation", label: "Semantic consolidation", count: pending.length },
+          { key: "final", label: "All topics" },
+          { key: "consolidation", label: "Similar topics", count: pending.length },
         ]}
       />
       <div className="mt-3">
@@ -83,16 +82,12 @@ function Consolidation({ pid, clusters, topics, run, busy, aiEmb }: any) {
   return (
     <div className="space-y-3">
       <div className="grid gap-3 lg:grid-cols-2">
-        <Card
-          title="1. Find overlapping candidates"
-          description={`Deterministic comparison of active topics: ${aiEmb ? "embeddings (configured provider) + " : ""}text normalisation, lexical similarity and entity overlap; geographic duplicates detected by removing location names. Thresholds are configurable in Settings.`}
-        >
-          <Button variant="primary" loading={busy === "consolidation.compute"} onClick={() => run("consolidation.compute", { projectId: pid }, { success: (r: any) => `${r.clustersCreated} new groups (${r.method}). ${r.note ?? ""}`, key: "consolidation.compute" })}>
-            Analyse topic overlap
+        <Card title="1. Find similar topics" description={`Compares wording, entities and location names${aiEmb ? " (plus AI embeddings)" : ""}. Nothing is merged automatically.`}>
+          <Button variant="primary" loading={busy === "consolidation.compute"} onClick={() => run("consolidation.compute", { projectId: pid }, { success: (r: any) => `${r.clustersCreated} new group(s) found. ${r.note ?? ""}`, key: "consolidation.compute" })}>
+            Find similar topics
           </Button>
-          <p className="mt-2 text-[11px] text-slate-500">Semantic similarity is not SERP overlap. Nothing is merged automatically.</p>
         </Card>
-        <AiPanel operation="topic_consolidation" title="2. AI semantic comparison (optional)" description="Classifies each pending group (duplicate, parent-child, section, distinct …) with reasoning. Suggestions only." projectId={pid} modes={["missing_only", "full"]} disabledReason={clusters.some((c: any) => c.status === "pending") ? undefined : "No pending groups."} />
+        <AiPanel operation="topic_consolidation" title="2. Ask AI to explain each group (optional)" description="Says whether a group is a duplicate, a sub-topic or actually different." projectId={pid} modes={["missing_only", "full"]} disabledReason={clusters.some((c: any) => c.status === "pending") ? undefined : "No groups to check yet."} buttonLabel="Explain" />
       </div>
       <div className="flex items-center gap-2">
         <Select value={filter} onChange={(e) => setFilter(e.target.value)} className="w-auto">

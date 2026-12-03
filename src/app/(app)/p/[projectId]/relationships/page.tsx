@@ -5,7 +5,7 @@ import { approvedEntities } from "@/server/services/common";
 import * as s from "@/db/schema";
 import { RelationshipsView } from "./relationships-view";
 
-export const metadata = { title: "Entity Relationships" };
+export const metadata = { title: "Relationships" };
 
 export default async function RelationshipsPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;

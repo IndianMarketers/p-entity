@@ -3,7 +3,7 @@ import { topicPageData } from "@/server/services/topic-page";
 import { listClusters } from "@/server/services/topics";
 import { TopicReview } from "./topic-review";
 
-export const metadata = { title: "Topic Review" };
+export const metadata = { title: "Review & approve" };
 
 export default async function ReviewPage({ params, searchParams }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { projectId } = await params;

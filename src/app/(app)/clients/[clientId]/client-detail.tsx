@@ -9,11 +9,14 @@ import { ProjectForm, EMPTY_PROJECT } from "@/components/project-form";
 import { AiPanel } from "@/components/ai-panel";
 import { useAction, uploadForParse } from "@/components/rpc";
 import { useToast } from "@/components/ui/toast";
+import { useApp } from "@/components/app-shell";
+import { StepGuide } from "@/components/step-guide";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Profile = { id: string; version: number; status: string; source: string; data: Record<string, unknown>; createdAt: string; approvedAt: string | null };
 
 export function ClientDetail(props: {
+  initialTab?: string;
   client: any;
   profiles: Profile[];
   profileFields: Array<{ key: string; label: string }>;
@@ -26,7 +29,8 @@ export function ClientDetail(props: {
   reconcile: { counts: Record<string, number | null>; discrepancies: string[] };
 }) {
   const { client } = props;
-  const [tab, setTab] = useState("profile");
+  const [tab, setTab] = useState(props.initialTab ?? "profile");
+  const { active } = useApp();
   const [editOpen, setEditOpen] = useState(false);
   const [projOpen, setProjOpen] = useState(false);
   const { run, busy } = useAction();
@@ -53,15 +57,20 @@ export function ClientDetail(props: {
           </>
         }
       />
+      {active?.clientId === client.id ? (
+        <StepGuide step="profile" />
+      ) : (
+        props.projects.length === 0 && <Notice tone="info">Start by creating a project (New project) - e.g. a city, outlet or product category. Then follow the numbered steps in the left menu.</Notice>
+      )}
       <Tabs
         value={tab}
         onChange={setTab}
         tabs={[
-          { key: "profile", label: "Business Context Profile" },
+          { key: "profile", label: "Business profile" },
           { key: "documents", label: "Documents & website", count: props.documents.length },
           { key: "projects", label: "Projects", count: props.projects.length },
-          { key: "entityset", label: "Entity set source" },
-          { key: "dictionary", label: "Disambiguation dictionary", count: props.dictionary.length },
+          { key: "entityset", label: "Get entities from a library" },
+          { key: "dictionary", label: "Words to ignore", count: props.dictionary.length },
         ]}
       />
       <div className="mt-4">
@@ -69,8 +78,8 @@ export function ClientDetail(props: {
           <div className="space-y-4">
             <AiPanel
               operation="business_context"
-              title="Business Context Extraction"
-              description="Builds a structured profile from the client form and documents only. Uncertain items are marked Requires Review. No blog topics are generated here."
+              title="Fill the profile automatically"
+              description="Uses only the client details and documents you added. Uncertain items are flagged for review."
               clientId={client.id}
               modes={["full"]}
             />
@@ -147,7 +156,7 @@ function ProfileEditor({ clientId, fields, profile, isDraft }: { clientId: strin
   return (
     <Card
       title={profile ? `Profile v${profile.version} (${profile.status})` : "New Business Context Profile"}
-      description={profile ? `Source: ${profile.source.replace(/_/g, " ")}. Edit any field, then save the draft and approve.` : "Fill manually, run AI extraction, or use Manual AI import."}
+      description={profile ? `Source: ${profile.source.replace(/_/g, " ")}. Edit any field, click Save draft, then Approve.` : "Type the details yourself, or use “Generate with AI” above to fill them."}
       actions={
         <>
           <Button size="sm" loading={busy === "profile.save"} onClick={() => run("profile.save", { clientId, data }, { success: "Draft saved", key: "profile.save" })}>
@@ -296,7 +305,7 @@ function EntitySetSource({ client, libraries, reconcile }: { client: any; librar
   const [versionId, setVersionId] = useState(client.baseLibraryVersionId ?? published[0]?.id ?? "");
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Derive client entity set from a master library" description="Copies entities into this client's set as Pending review. The master library is never modified. Re-running adds only missing entities (Mode D: start from a library and add client-specific entities).">
+      <Card title="Get entities from a library" description="Copies the library's entities into this client as “pending review”. The library itself is never changed. Running it again only adds missing ones.">
         {published.length === 0 ? (
           <EmptyState title="No published libraries" description="Create and publish an industry library first." action={<Link href="/libraries" className="text-sm text-brand-600 underline">Industry libraries</Link>} />
         ) : (
@@ -309,15 +318,16 @@ function EntitySetSource({ client, libraries, reconcile }: { client: any; librar
               ))}
             </Select>
             <Button variant="primary" loading={busy === "entities.derive"} onClick={() => run("entities.derive", { clientId: client.id, versionId }, { success: (r: { created: number; skipped: number }) => `${r.created} entities added, ${r.skipped} already present`, key: "entities.derive" })}>
-              Derive entities
+              Copy entities to this client
             </Button>
           </div>
         )}
         <div className="mt-4 space-y-3">
           <AiPanel
             operation="entity_library"
-            title="Propose client-specific additions"
-            description="Requires an approved Business Context Profile. Proposals go to the New Entity Review queue - nothing is added automatically."
+            title="Suggest extra entities for this client"
+            description="Needs an approved business profile. Suggestions wait for your decision in Prompts → New entity suggestions."
+            buttonLabel="Suggest"
             clientId={client.id}
             modes={["full"]}
             compact
@@ -349,7 +359,7 @@ function Dictionary({ clientId, rows, entities }: { clientId: string; rows: any[
   const [entityId, setEntityId] = useState("");
   const [note, setNote] = useState("");
   return (
-    <Card title="Exclusion & disambiguation dictionary" description='Terms that must not become generic entities (e.g. words inside project names like "Marina"). Used by prompt mapping.'>
+    <Card title="Words to ignore (project / brand names)" description='Words that must never become entities, e.g. "Marina" inside the project name "Codename Nagpur Marina". Used when mapping prompts.'>
       <div className="grid gap-2 sm:grid-cols-5">
         <Input placeholder="Term" value={term} onChange={(e) => setTerm(e.target.value)} />
         <Select value={treatment} onChange={(e) => setTreatment(e.target.value)}>
