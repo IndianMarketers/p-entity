@@ -41,9 +41,27 @@ export class ProviderError extends Error {
     message: string,
     public retryable: boolean,
     public status?: number,
+    /** How long the provider asked us to wait before retrying (rate limits). */
+    public retryAfterMs?: number,
   ) {
     super(message);
   }
+}
+
+/** Reads the provider's requested wait from a Retry-After header or a "try again in 16.8s / 1m2s / 450ms" message. */
+export function parseRetryAfter(header: string | null, body: string): number | undefined {
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs >= 0) return Math.ceil(secs * 1000);
+  }
+  const m = body.match(/try again in\s+((?:\d+(?:\.\d+)?(?:ms|h|m|s))+)/i);
+  if (!m) return undefined;
+  let ms = 0;
+  for (const [, n, unit] of m[1].matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) {
+    const v = Number(n);
+    ms += unit === "ms" ? v : unit === "s" ? v * 1000 : unit === "m" ? v * 60000 : v * 3600000;
+  }
+  return ms > 0 ? Math.ceil(ms) : undefined;
 }
 
 const DEFAULT_MODELS: Record<Exclude<ProviderName, "none">, string> = {
@@ -119,7 +137,8 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
     }
     // JSON-mode rejections (model produced invalid JSON) are transient: retry the batch
     if (res.status === 400 && /validate JSON|json_validate_failed/i.test(text)) retryable = true;
-    throw new ProviderError(`Provider HTTP ${res.status}: ${msg}`, retryable, res.status);
+    const retryAfterMs = res.status === 429 ? parseRetryAfter(res.headers.get("retry-after"), text) : undefined;
+    throw new ProviderError(`Provider HTTP ${res.status}: ${msg}`, retryable, res.status, retryAfterMs);
   }
   try {
     return JSON.parse(text);

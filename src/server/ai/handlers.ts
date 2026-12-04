@@ -774,6 +774,65 @@ const contextApplicability: Handler = {
   },
 };
 
+/**
+ * Company + buyer context for topic generation: the approved business profile (who the customers
+ * are and what they struggle with), the decision factors and which ones each entity answers "Yes"
+ * to, the words people use for each entity, and the topics that already exist.
+ */
+async function topicCompanyContext(ctx: Ctx, clientId: string, projectId: string, entityIds: string[]) {
+  const prof = await approvedProfile(ctx, clientId);
+  const d = (prof?.data ?? {}) as Record<string, unknown>;
+  const pick = (k: string) => d[k] ?? (Array.isArray(d[k]) ? [] : "");
+  const profile = prof
+    ? {
+        business_model: pick("business_model"),
+        primary_offerings: pick("primary_offerings"),
+        customer_types: pick("customer_types"),
+        customer_problems: pick("customer_problems"),
+        purchase_journey: pick("purchase_journey"),
+        business_goals: pick("business_goals"),
+        content_opportunities: pick("content_opportunities"),
+        target_page_types: pick("target_page_types"),
+        excluded_subject_areas: pick("excluded_subject_areas"),
+      }
+    : { note: "No approved business profile yet - infer customers only from project_context." };
+
+  const fw = await currentFramework(ctx.db, clientId);
+  const vars = fw.approved ? await variablesFor(ctx.db, fw.approved.id) : [];
+  const factors = vars.map((v) => ({ name: v.name, weight_pct: Number(v.weight), meaning: v.definition.slice(0, 160) }));
+  const yesFactors = new Map<string, string[]>();
+  if (fw.approved && entityIds.length) {
+    const maps = await ctx.db
+      .select()
+      .from(s.entityVariableMappings)
+      .where(and(eq(s.entityVariableMappings.frameworkVersionId, fw.approved.id), inArray(s.entityVariableMappings.clientEntityId, entityIds), eq(s.entityVariableMappings.value, "yes")));
+    const vById = new Map(vars.map((v) => [v.id, v]));
+    for (const m of maps) {
+      const v = vById.get(m.variableId);
+      if (v) yesFactors.set(m.clientEntityId, [...(yesFactors.get(m.clientEntityId) ?? []), `${v.name} (${Number(v.weight)}%)`]);
+    }
+    for (const [k, list] of yesFactors) yesFactors.set(k, list.sort((a, b) => Number(b.match(/\(([\d.]+)%\)$/)?.[1] ?? 0) - Number(a.match(/\(([\d.]+)%\)$/)?.[1] ?? 0)));
+  }
+
+  const aliases = new Map<string, string[]>();
+  const attributes = new Map<string, string[]>();
+  if (entityIds.length) {
+    for (const a of await ctx.db.select().from(s.entityAliases).where(inArray(s.entityAliases.clientEntityId, entityIds)))
+      if (a.clientEntityId) aliases.set(a.clientEntityId, [...(aliases.get(a.clientEntityId) ?? []), a.alias].slice(0, 6));
+    for (const a of await ctx.db.select().from(s.entityAttributes).where(and(inArray(s.entityAttributes.clientEntityId, entityIds), eq(s.entityAttributes.status, "approved"))))
+      if (a.clientEntityId) attributes.set(a.clientEntityId, [...(attributes.get(a.clientEntityId) ?? []), a.name].slice(0, 8));
+  }
+
+  const existing = await ctx.db
+    .select({ code: s.topics.code, narrow: s.topics.narrowTopic })
+    .from(s.topics)
+    .where(and(eq(s.topics.projectId, projectId), notInArray(s.topics.reviewStatus, ACTIVE_EXCLUDED), isNull(s.topics.mergedIntoId)))
+    .orderBy(desc(s.topics.createdAt))
+    .limit(150);
+
+  return { profile, factors, yesFactors, aliases, attributes, existingTopics: existing.map((t) => ({ id: t.code, narrow_topic: t.narrow })) };
+}
+
 async function weightMap(ctx: Ctx, clientId: string) {
   const fw = await currentFramework(ctx.db, clientId);
   const rows = fw.approved ? await ctx.db.select().from(s.entityWeightResults).where(eq(s.entityWeightResults.frameworkVersionId, fw.approved.id)) : [];
@@ -925,9 +984,14 @@ const topicGeneration: Handler = {
       .limit(80);
     const insts = await ctx.db.select().from(s.contextInstances).where(and(eq(s.contextInstances.projectId, project.id), eq(s.contextInstances.reviewStatus, "approved")));
     const contextAllowed = !!project.contextApprovedAt;
+    const tc = await topicCompanyContext(ctx, client.id, project.id, entIds);
     return {
       sections: [
         ["project_context", summary],
+        // who the company serves, their problems and journey - so topics answer real customer needs
+        ["business_profile", tc.profile],
+        // what makes an entity matter to buyers (weights add up to 100%)
+        ["decision_factors", tc.factors],
         ["journey_stages", industry?.journeyStages?.length ? industry.journeyStages : ["Awareness", "Research", "Evaluation", "Due Diligence", "Purchase", "Post-Purchase"]],
         ["content_genres", industry?.contentGenres ?? []],
         ["destination_types", ops.DESTINATIONS],
@@ -938,11 +1002,22 @@ const topicGeneration: Handler = {
             const p = eById.get(r.primaryEntityId);
             return {
               id: r.code,
-              primary: p ? { id: p.code, name: p.name, family: p.familyName, definition: p.definition.slice(0, 160), weighted_decision_coverage_pct: w.get(p.id) ?? null } : null,
+              primary: p
+                ? {
+                    id: p.code,
+                    name: p.name,
+                    family: p.familyName,
+                    definition: p.definition.slice(0, 200),
+                    also_called: tc.aliases.get(p.id) ?? [],
+                    attributes: tc.attributes.get(p.id) ?? [],
+                    importance_pct: w.get(p.id) ?? null,
+                    decision_factors_yes: tc.yesFactors.get(p.id) ?? [],
+                  }
+                : null,
               supporting: re
                 .filter((x) => x.relationshipId === r.id && x.role === "supporting")
                 .map((x) => eById.get(x.clientEntityId))
-                .map((e) => ({ id: e?.code, name: e?.name })),
+                .map((e) => ({ id: e?.code, name: e?.name, also_called: e ? (tc.aliases.get(e.id) ?? []) : [] })),
               attribute: r.attribute,
               type: r.relationshipType,
               description: r.description,
@@ -952,6 +1027,8 @@ const topicGeneration: Handler = {
           }),
         ],
         ["other_relevant_prompts", [...new Map(other.map((o) => [o.code, { id: o.code, prompt: o.text }])).values()]],
+        // so the AI does not repeat or reword topics that already exist
+        ["existing_topics", tc.existingTopics],
       ],
       extra: contextAllowed
         ? ""
@@ -972,6 +1049,13 @@ const topicGeneration: Handler = {
     let ok = 0,
       failed = 0;
     const messages: string[] = [];
+    // Near-duplicate guard: one article should not be split into "...buying land" and "...buying a plot".
+    const seen = (
+      await ctx.db
+        .select({ code: s.topics.code, narrow: s.topics.narrowTopic, primary: s.topics.primaryEntityId })
+        .from(s.topics)
+        .where(and(eq(s.topics.projectId, project.id), notInArray(s.topics.reviewStatus, ACTIVE_EXCLUDED), isNull(s.topics.mergedIntoId)))
+    ).map((x) => ({ label: x.code, narrow: x.narrow, primary: x.primary as string | null }));
     for (const t of v.topics) {
       const p = cmap.resolve(t.primary_entity_id);
       const rel = t.relationship_id ? relByCode.get(t.relationship_id.toUpperCase()) : undefined;
@@ -984,6 +1068,18 @@ const topicGeneration: Handler = {
       if (t.topic_type === "context_specific" && !project.contextApprovedAt) {
         failed++;
         messages.push(`"${t.narrow_topic}": context-specific topic dropped (context layer not approved)`);
+        continue;
+      }
+      if (ops.topicWords(t.narrow_topic) < 4) {
+        messages.push(`"${t.narrow_topic}": too vague to be one clear article - skipped`);
+        continue;
+      }
+      const twin = seen.find((x) => {
+        const sim = textSimilarity(x.narrow, t.narrow_topic);
+        return sim >= 0.85 || (x.primary === p.id && sim >= 0.7);
+      });
+      if (twin) {
+        messages.push(`"${t.narrow_topic}": almost the same as ${twin.label} - skipped`);
         continue;
       }
       try {
@@ -1009,8 +1105,10 @@ const topicGeneration: Handler = {
           runId: String(job.params.runId ?? "") || null,
           relationshipSource: rel?.source ?? "",
         });
-        if (res.id) ok++;
-        else messages.push(`"${t.narrow_topic}": ${res.skipped}`);
+        if (res.id) {
+          ok++;
+          seen.push({ label: `"${t.narrow_topic}"`, narrow: t.narrow_topic, primary: p.id });
+        } else messages.push(`"${t.narrow_topic}": ${res.skipped}`);
       } catch (e) {
         failed++;
         messages.push(`"${t.narrow_topic}": ${(e as Error).message}`);

@@ -314,8 +314,30 @@ describe("P-Entity workflow (manual AI import path)", () => {
       ],
     };
     const r = await jobs.manualApply(ctx, { operation: "topic_generation", projectId: S.projectId, recordIds: rels.map((x) => x.id), responseText: JSON.stringify(resp) });
-    expect(r.ok).toBe(3);
+    // the AI's "...buying land" / "...buying a plot" twin is one article: only the first is kept
+    expect(r.ok).toBe(2);
     expect(r.failed).toBe(1);
+    expect(r.messages.some((m) => /Buying a Plot.*almost the same as/.test(m))).toBe(true);
+    // a person can still add a near-twin by hand; consolidation (below) then suggests merging them
+    await tp.createTopic(ctx, S.projectId, {
+      relationshipId: rels[1].id,
+      primaryEntityId: S.byName["Property Title"].id,
+      supportingEntityIds: [S.byName["Ownership"].id],
+      topicType: "generic",
+      broadTopic: "Land Due Diligence",
+      mediumTopic: "Property Title and Ownership Verification",
+      narrowTopic: "How to Verify Property Title and Ownership Before Buying a Plot",
+      reason: "Near duplicate",
+      source: "manual",
+    });
+    // the topic prompt carries the company's customers, the decision factors each entity answers
+    // "Yes" to, and the topics that already exist (so the AI does not repeat them)
+    const prompt = await jobs.manualPrompt(ctx, { operation: "topic_generation", projectId: S.projectId, mode: "full" });
+    expect(prompt.user).toContain('<data name="business_profile">');
+    expect(prompt.user).toContain('<data name="decision_factors">');
+    expect(prompt.user).toContain("decision_factors_yes");
+    expect(prompt.user).toMatch(/<data name="existing_topics">[\s\S]*Before Buying Land/);
+    expect(prompt.system).toContain("phrased the way those people actually search");
     const topics = await tp.listTopics(ctx, S.projectId);
     const t0 = topics.find((t) => t.narrowTopic.startsWith("How Plot Size"))!;
     expect(t0.entityCount).toBe(4); // unique IDs

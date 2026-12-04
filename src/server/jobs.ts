@@ -9,7 +9,7 @@
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, type DB } from "@/db";
 import * as s from "@/db/schema";
-import { OPERATIONS, buildUserPrompt, type OperationId } from "@/lib/ai/operations";
+import { OPERATIONS, batchSizeFor, buildUserPrompt, type OperationId } from "@/lib/ai/operations";
 import { extractJson, generateStructured, ProviderError } from "@/lib/ai/providers";
 import { sha256 } from "@/lib/hash";
 import { HANDLERS, type JobInfo } from "./ai/handlers";
@@ -83,9 +83,9 @@ export async function createJob(ctx: Ctx, input: CreateJobInput) {
   if (records.length === 0) throw await nothingToProcess(ctx, input.operation, mode, { clientId, projectId });
   if (records.length > settings.maxRecordsPerJob) throw badRequest(`This job would process ${records.length} records; the configured maximum is ${settings.maxRecordsPerJob}. Select fewer records.`);
   if (settings.confirmAboveRecords > 0 && records.length > settings.confirmAboveRecords && !input.confirmed)
-    return { needsConfirmation: true as const, records: records.length, batches: Math.ceil(records.length / settings.batchSize), provider: status.provider, model: status.model };
+    return { needsConfirmation: true as const, records: records.length, batches: Math.ceil(records.length / batchSizeFor(OPERATIONS[input.operation], settings.batchSize)), provider: status.provider, model: status.model };
   const op = OPERATIONS[input.operation];
-  const batchSize = op.batched ? settings.batchSize : 1;
+  const batchSize = batchSizeFor(op, settings.batchSize);
   const [job] = await ctx.db
     .insert(s.aiGenerationJobs)
     .values({
@@ -209,7 +209,7 @@ export async function manualPrompt(ctx: Ctx, input: CreateJobInput & { skipRecor
   const all = listed.filter((r) => !skip.has(r));
   if (!all.length) throw badRequest("All batches are done.");
   const op = OPERATIONS[input.operation];
-  const recordIds = all.slice(0, op.batched ? settings.batchSize : 1);
+  const recordIds = all.slice(0, batchSizeFor(op, settings.batchSize));
   const built = await h.buildInput(ctx, info, recordIds);
   return {
     operation: op.id,
@@ -264,6 +264,8 @@ export async function manualApply(ctx: Ctx, input: CreateJobInput & { responseTe
 
 const WORKER_ID = `${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 const STALE_MS = 5 * 60 * 1000;
+/** Extra "provider says slow down" waits a batch may take before a 429 counts as a normal failed attempt. */
+const MAX_RATE_LIMIT_WAITS = 6;
 const g = globalThis as unknown as { __pentityRunner?: { timer?: NodeJS.Timeout; busy: boolean; started: boolean } };
 const runner = (g.__pentityRunner ??= { busy: false, started: false });
 
@@ -342,8 +344,9 @@ export async function processJob(db: DB, jobId: string) {
     .orderBy(asc(s.aiJobBatches.batchIndex));
   const queue = pending.filter((b) => b.attempts <= settings.maxRetries);
   let stopReason = "";
+  let pauseUntil = 0; // shared across workers: set when the provider says "slow down"
 
-  const runBatch = async (b: (typeof pending)[number]) => {
+  const runBatch =async (b: (typeof pending)[number]) => {
     const [fresh] = await db.select({ c: s.aiGenerationJobs.cancelRequested }).from(s.aiGenerationJobs).where(eq(s.aiGenerationJobs.id, jobId));
     if (fresh?.c) {
       stopReason = "cancelled";
@@ -356,8 +359,10 @@ export async function processJob(db: DB, jobId: string) {
     await db.update(s.aiJobBatches).set({ status: "processing", updatedAt: new Date() }).where(eq(s.aiJobBatches.id, b.id));
     await db.update(s.aiGenerationJobs).set({ lockedAt: new Date() }).where(eq(s.aiGenerationJobs.id, jobId));
     let attempt = b.attempts;
+    let rateLimitWaits = 0;
     while (attempt <= settings.maxRetries) {
       attempt++;
+      if (pauseUntil > Date.now()) await sleep(pauseUntil - Date.now()); // another worker hit the rate limit
       try {
         const built = await h.buildInput(ctx, info, b.recordIds);
         const user = buildUserPrompt(op, built.sections, built.extra);
@@ -436,6 +441,19 @@ export async function processJob(db: DB, jobId: string) {
         const msg = err.message.slice(0, 1000);
         errorLog.push({ at: new Date().toISOString(), batch: b.batchIndex, message: `Attempt ${attempt}: ${msg}` });
         await db.update(s.aiJobBatches).set({ attempts: attempt, error: msg, updatedAt: new Date() }).where(eq(s.aiJobBatches.id, b.id));
+        const status = err instanceof ProviderError ? err.status : undefined;
+        // Rate limits are not real failures: wait as long as the provider asks, without using up a retry
+        // (up to MAX_RATE_LIMIT_WAITS times per batch), and pause the other workers too.
+        if (status === 429 && retryable && rateLimitWaits < MAX_RATE_LIMIT_WAITS) {
+          rateLimitWaits++;
+          attempt--;
+          const hinted = err instanceof ProviderError ? err.retryAfterMs : undefined;
+          const wait = Math.min(90000, hinted != null ? hinted + 1000 : 4000 * 2 ** (rateLimitWaits - 1));
+          pauseUntil = Math.max(pauseUntil, Date.now() + wait);
+          await sleep(pauseUntil - Date.now() + Math.random() * 500);
+          await db.update(s.aiGenerationJobs).set({ lockedAt: new Date() }).where(eq(s.aiGenerationJobs.id, jobId)); // still alive
+          continue;
+        }
         if (!retryable || attempt > settings.maxRetries) {
           await db.update(s.aiJobBatches).set({ status: "failed" }).where(eq(s.aiJobBatches.id, b.id));
           await db
@@ -445,8 +463,7 @@ export async function processJob(db: DB, jobId: string) {
           if (err instanceof ProviderError && !err.retryable && err.status !== 400) stopReason = msg; // config/auth problems: stop the job
           return;
         }
-        const status = err instanceof ProviderError ? err.status : undefined;
-        await sleep(Math.min(60000, (status === 429 ? 4000 : 1500) * 2 ** (attempt - 1)) + Math.random() * 500);
+        await sleep(Math.min(60000, 1500 * 2 ** (attempt - 1)) + Math.random() * 500);
       }
     }
   };

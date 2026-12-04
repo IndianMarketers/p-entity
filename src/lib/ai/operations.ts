@@ -269,6 +269,9 @@ export const topicGenOut = z.object({
   ),
 });
 
+/** Number of words in a topic title (used to drop titles too vague to be one article). */
+export const topicWords = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
 export const promptTopicOut = z.object({
   results: z.array(
     z.object({
@@ -336,10 +339,15 @@ export interface OperationDef {
   title: string;
   description: string;
   batched: boolean;
+  /** upper limit on records per AI call, for tasks that need room to think about each record */
+  maxBatch?: number;
   system: string;
   schema: z.ZodType;
   example: unknown;
 }
+
+/** Records per AI call: the workspace setting, capped by the operation's own limit. */
+export const batchSizeFor = (op: OperationDef, setting: number) => (op.batched ? Math.max(1, Math.min(setting, op.maxBatch ?? setting)) : 1);
 
 const sys = (role: string, task: string) => `${role}\n\nTASK:\n${task}\n\n${GENERAL_RULES}`;
 const ROLE = "You are a senior entity-based content research analyst working inside the P-Entity Intelligence Engine of a digital marketing agency.";
@@ -611,44 +619,87 @@ Primary Entity + Attribute + Supporting Entities + Relationship Type + Context =
   },
   topic_generation: {
     id: "topic_generation",
-    version: "1.0.0",
-    title: "Topic Hypothesis Generation",
-    description: "Generates broad/medium/narrow topic hypotheses from approved relationships.",
+    version: "2.1.0",
+    title: "Topic Generation",
+    description: "Turns approved relationships into useful, searchable content topics for this company's real customers.",
     batched: true,
+    // a few relationships per call so the model works through each one properly
+    maxBatch: 4,
     system: sys(
       ROLE,
-      `Generate TOPIC HYPOTHESES from the approved relationships:
-Primary Entity + Attribute/Relationship + Supporting Entities + Context + User Research Intent = Candidate Topic.
-- For each meaningful candidate give broad_topic, medium_topic and narrow_topic (three research depths, NOT three articles).
-- topic_type "generic" = applies across markets; "context_specific" = meaningfully depends on this project's context. A context-specific topic needs a real reason to be specific - never just append a city name. Prefer one generic topic that supports several destination pages over city-name duplicates.
-- Do not create one topic per entity; several entities can be covered by one topic. A relationship may yield zero, one or a few topics.
-- preliminary_intent and buyer_stage are estimates (not validated search intent). Use the provided journey stages and content genres.
-- suggested_destination: preliminary routing only.
-- related_prompt_ids: only prompt IDs from the data that this topic could answer.
-- reason: the customer research problem the topic addresses and why it belongs to this context.
-- These are unvalidated research candidates for manual SERP validation. Do not claim demand, volume or ranking potential.`,
+      `Turn each approved relationship into CONTENT TOPICS that (1) answer a real question this company's customers have, (2) are phrased the way those people actually search or ask, and (3) give the company a credible reason to be the one answering.
+
+HOW TO THINK (for every relationship):
+1. WHO is asking? Pick a real customer type from business_profile.customer_types (e.g. first-time plot buyer, NRI investor). Never write for "everyone".
+2. WHAT do they need to decide or do? Use business_profile.customer_problems and the primary entity's decision_factors_yes - these are the reasons this entity matters to buyers. The highest-weight factors are the best angles.
+3. WHERE are they in the journey? Use journey_stages. Good coverage of one relationship usually spans different needs, for example: understand it -> compare options -> check / verify before committing -> do it (process, cost, documents).
+4. WHY this company? The topic must sit inside business_profile.primary_offerings / content_opportunities and lead naturally towards one of target_pages. Skip angles the company cannot credibly answer or that touch excluded_subject_areas or content restrictions.
+
+NARROW TOPIC (the actual article / section title):
+- Write it in plain everyday words as a question or task the person would type into Google or ask ChatGPT: "How to check if a plot has a clear title before buying", "Land vs gold: which is a better long-term investment?", "What documents do you need to register a plot?".
+- Include the main entity in the words people use (use entity aliases and the wording of related prompts when available).
+- One clear question per topic, specific enough that one article fully answers it. Roughly 6-14 words.
+- NO marketing fluff or filler: no "Ultimate", "Complete Guide", "Everything You Need to Know", "Unlocking", "Navigating", "A Deep Dive". No Title Case Stuffing. Sentence case.
+- Do not just swap a synonym to make another topic ("...buying land" vs "...buying a plot" is ONE topic). If one article would answer both, return only the better one.
+- Do not repeat or reword anything in existing_topics.
+
+MEDIUM TOPIC: the content cluster / page section this belongs to (a short noun phrase, e.g. "Plot title verification").
+BROAD TOPIC: the overall subject (usually the primary entity, e.g. "Plots").
+
+HOW MANY: work through EVERY relationship in the data. Most relationships support 2-4 genuinely different topics - one per distinct customer need or journey stage (e.g. one "what is it / why it matters", one "how to check or compare", one "process, cost or documents"). Give 1 only when the relationship really supports one, 0 when it gives nothing useful. Never pad with reworded copies.
+MIX: across the batch, do not make everything informational. Include commercial_investigation topics (comparisons, "is X worth it", "X vs Y", "best way to choose") and, where the company sells something relevant, a transactional topic routed to a commercial page.
+
+OTHER FIELDS:
+- topic_type "generic" = the answer is the same in any market. "context_specific" = local facts genuinely change the answer (local rules, named places in approved_context_instances). Never just append a city name.
+- preliminary_intent: informational (learn), commercial_investigation (compare / evaluate options), transactional (ready to act), navigational (looking for a brand / page). It is an estimate.
+- buyer_stage: one of journey_stages. content_genre: one of content_genres when given.
+- suggested_destination: where it should live (supporting_blog, comprehensive_guide, faq_or_article_section, or a commercial page type from target_pages). Transactional topics usually belong on an existing commercial page.
+- anchor_concept: the phrase linking this topic to the company's offering (e.g. "plots in Nagpur").
+- related_prompt_ids: prompts from the data this topic would answer.
+- reason: one sentence in the form "For <customer type> who <need / stage>: <what they learn or decide>. Leads to <offering or page>."
+
+These are research candidates that a person validates later in search results. Do not claim search volume, demand or ranking potential.`,
     ),
     schema: topicGenOut,
     example: {
       topics: [
         {
-          relationship_id: "R001",
+          relationship_id: "R002",
           primary_entity_id: "E002",
-          supporting_entity_ids: ["E010", "E011"],
+          supporting_entity_ids: ["E011", "E012", "E013"],
           context_instance_ids: [],
-          topic_type: "context_specific",
+          topic_type: "generic",
           attribute: "Buildability",
-          broad_topic: "Plot Buying",
-          medium_topic: "Residential Plot Buildability",
-          narrow_topic: "How Plot Size, Road Width and FSI Affect What You Can Build in Nagpur",
+          broad_topic: "Plots",
+          medium_topic: "What you can build on a plot",
+          narrow_topic: "How road width, FSI and setbacks decide how big a house you can build on a plot",
           preliminary_intent: "informational",
           buyer_stage: "Evaluation",
           content_genre: "Buildability",
-          topic_depth: "cluster",
+          topic_depth: "focused",
           suggested_destination: "supporting_blog",
-          anchor_concept: "plots in Nagpur",
+          anchor_concept: "residential plots",
           related_prompt_ids: ["P0005"],
-          reason: "Buyers need to know local development rules before choosing a plot size.",
+          reason: "For first-time plot buyers comparing plots: shows how rules limit the house they can build. Leads to the plot listings page.",
+        },
+        {
+          relationship_id: "R002",
+          primary_entity_id: "E002",
+          supporting_entity_ids: ["E012", "E013"],
+          context_instance_ids: [],
+          topic_type: "generic",
+          attribute: "Buildability",
+          broad_topic: "Plots",
+          medium_topic: "What you can build on a plot",
+          narrow_topic: "How to check the FSI and setback rules for a plot before you buy",
+          preliminary_intent: "commercial_investigation",
+          buyer_stage: "Due Diligence",
+          content_genre: "Buildability",
+          topic_depth: "atomic",
+          suggested_destination: "faq_or_article_section",
+          anchor_concept: "residential plots",
+          related_prompt_ids: [],
+          reason: "For buyers about to book a plot: a checklist to confirm what is allowed before paying. Leads to the project page.",
         },
       ],
     },

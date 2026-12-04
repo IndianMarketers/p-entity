@@ -12,6 +12,7 @@ import * as en from "@/server/services/entities";
 import * as wt from "@/server/services/weighting";
 import * as s from "@/db/schema";
 import { saveAiSettings } from "@/server/services/settings";
+import { parseRetryAfter } from "@/lib/ai/providers";
 
 let ctx: Ctx;
 let S: Awaited<ReturnType<typeof realEstateSetup>>;
@@ -74,6 +75,14 @@ describe("AI batch job runner", () => {
     expect(usage.some((u) => !u.success)).toBe(true);
     expect(usage.filter((u) => u.success).reduce((a, u) => a + (u.inputTokens ?? 0), 0)).toBe(400);
   }, 60000);
+
+  it("reads the provider's requested wait from rate-limit replies", () => {
+    expect(parseRetryAfter(null, "Rate limit reached ... Please try again in 16.83s. Need more tokens?")).toBe(16830);
+    expect(parseRetryAfter(null, "Please try again in 1m2.5s")).toBe(62500);
+    expect(parseRetryAfter(null, "try again in 450ms")).toBe(450);
+    expect(parseRetryAfter("7", "")).toBe(7000);
+    expect(parseRetryAfter(null, "rate limited")).toBeUndefined();
+  });
 
   it("re-processing a completed job never re-applies batches (idempotency)", async () => {
     const [job] = await ctx.db.select().from(s.aiGenerationJobs).limit(1);
