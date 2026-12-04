@@ -111,28 +111,43 @@ export function AiPanel({
     return () => clearInterval(t);
   }, [active, load, router]);
 
-  const input = (confirmed = false) => ({
-    operation,
-    clientId: clientId ?? null,
-    projectId: projectId ?? null,
-    mode,
-    recordIds: needsSelection ? selectedIds : undefined,
-    params,
-    confirmed,
-  });
+  // "Nothing new to send" is not an error: show it calmly inside the panel with one-click choices.
+  const [nothing, setNothing] = useState<{ message: string; waiting: string | null } | null>(null);
+  const [runMode, setRunMode] = useState<Mode | null>(null); // one-off override, e.g. "redo all"
 
-  const start = async (confirmed = false) => {
+  const input = (confirmed = false, modeOverride: Mode | null = runMode) => {
+    const m = modeOverride ?? mode;
+    const sel = m === "selected" || m === "regenerate_selected";
+    return {
+      operation,
+      clientId: clientId ?? null,
+      projectId: projectId ?? null,
+      mode: m,
+      recordIds: sel ? selectedIds : undefined,
+      params,
+      confirmed,
+    };
+  };
+
+  const start = async (confirmed = false, modeOverride: Mode | null = null) => {
     setBusy(true);
+    setNothing(null);
+    const m = modeOverride ?? runMode;
     try {
-      const r = await rpc<{ needsConfirmation: boolean; records: number; batches: number }>("jobs.create", input(confirmed));
-      if (r.needsConfirmation) setConfirm({ records: r.records, batches: r.batches });
-      else {
+      const r = await rpc<{ needsConfirmation: boolean; records: number; batches: number }>("jobs.create", input(confirmed, m));
+      if (r.needsConfirmation) {
+        setRunMode(m); // keep the chosen mode for the "Start" button in the confirm dialog
+        setConfirm({ records: r.records, batches: r.batches });
+      } else {
         setConfirm(null);
+        setRunMode(null);
         push({ kind: "success", title: `${title}: started`, detail: `${r.records} items. Results appear here automatically.` });
         await load();
       }
     } catch (e) {
-      push({ kind: "error", title: `${title} could not start`, detail: (e as Error).message });
+      const details = (e as RpcError).details as { reason?: string; waiting?: string | null } | null | undefined;
+      if (details?.reason === "nothing_to_process") setNothing({ message: (e as Error).message, waiting: details.waiting ?? null });
+      else push({ kind: "error", title: `${title} could not start`, detail: (e as Error).message });
     } finally {
       setBusy(false);
     }
@@ -183,6 +198,22 @@ export function AiPanel({
           <span className="text-slate-500">Items you already reviewed or approved are never overwritten.</span>
         </div>
       )}
+      {nothing && (
+        <div className="mt-2 border-l-[3px] border-brand-400 bg-brand-50 px-3 py-2 text-xs text-slate-800 dark:border-brand-500 dark:bg-brand-950 dark:text-slate-200">
+          <p className="leading-relaxed">{nothing.message}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {modes.includes("full") && (
+              <Button size="xs" variant="secondary" loading={busy} onClick={() => start(false, "full")} title="Runs again for every item. Results you already approved are never changed.">
+                <RefreshCw className="h-3 w-3" /> Redo all anyway
+              </Button>
+            )}
+            <Button size="xs" variant="ghost" onClick={() => setNothing(null)}>
+              OK
+            </Button>
+            {modes.includes("full") && <span className="text-[11px] text-slate-500">Redo keeps everything you already approved.</span>}
+          </div>
+        </div>
+      )}
       {blocked && !readOnly && <p className="mt-1.5 text-[11px] text-slate-500">{blocked}</p>}
       {!blocked && needsSelection && selCount > 0 && <p className="mt-1.5 text-[11px] text-brand-700 dark:text-brand-100">Will use the {selCount} row(s) you ticked in the table. Untick them to process everything not done yet.</p>}
       {latest && (
@@ -198,11 +229,11 @@ export function AiPanel({
       )}
       <Dialog
         open={!!confirm}
-        onClose={() => setConfirm(null)}
+        onClose={() => (setConfirm(null), setRunMode(null))}
         title="This is a large job"
         footer={
           <>
-            <Button onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button onClick={() => (setConfirm(null), setRunMode(null))}>Cancel</Button>
             <Button variant="primary" loading={busy} onClick={() => start(true)}>
               Start
             </Button>
@@ -371,7 +402,7 @@ function ManualImportDialog({ onClose, input: baseInput, title, resultHint }: { 
     >
       {error && (nothingLeft ? <Notice tone="info">{error}</Notice> : <Notice tone="error">{error}</Notice>)}
       {nothingLeft && (
-        <div className="mt-3">
+        <div className="mt-3 flex items-center gap-2">
           <Button
             variant="primary"
             onClick={() => {
@@ -379,8 +410,9 @@ function ManualImportDialog({ onClose, input: baseInput, title, resultHint }: { 
               loadPrompt("full");
             }}
           >
-            Use all items instead
+            Redo all anyway
           </Button>
+          <span className="text-xs text-slate-500">Results you already approved are never changed.</span>
         </div>
       )}
       {!prompt && !error && <p className="text-sm text-slate-500">Preparing…</p>}

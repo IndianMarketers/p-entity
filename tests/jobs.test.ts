@@ -8,6 +8,7 @@ import { testDb, makeWorkspace, realEstateSetup } from "./helpers";
 import type { Ctx } from "@/server/access";
 import * as jobs from "@/server/jobs";
 import * as pr from "@/server/services/prompts";
+import * as en from "@/server/services/entities";
 import * as wt from "@/server/services/weighting";
 import * as s from "@/db/schema";
 import { saveAiSettings } from "@/server/services/settings";
@@ -82,7 +83,14 @@ describe("AI batch job runner", () => {
   });
 
   it("prevents duplicate concurrent jobs and reports nothing to do when outputs exist", async () => {
-    await expect(jobs.createJob(ctx, { operation: "variable_mapping", clientId: S.clientId, mode: "missing_only" })).rejects.toThrow(/nothing new to send/);
+    await expect(jobs.createJob(ctx, { operation: "variable_mapping", clientId: S.clientId, mode: "missing_only" })).rejects.toThrow(/already has an AI result/);
+  });
+
+  it("says which items are still waiting for approval when there is nothing new to send", async () => {
+    await en.addClientEntity(ctx, S.clientId, { name: "Stamp Duty", familyName: "Costs" }, "pending");
+    const err = await jobs.createJob(ctx, { operation: "variable_mapping", clientId: S.clientId, mode: "missing_only" }).catch((e) => e);
+    expect(err.message).toMatch(/already has an AI result\. 1 entity is still waiting for approval/);
+    expect(err.details).toMatchObject({ reason: "nothing_to_process" });
   });
 
   it("regeneration reuses cached responses for identical inputs", async () => {

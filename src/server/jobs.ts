@@ -80,7 +80,7 @@ export async function createJob(ctx: Ctx, input: CreateJobInput) {
   if (running[0]) throw conflict("The same operation is already queued or running for this scope. Wait for it or cancel it.");
   const jobInfo: JobInfo = { id: "pending", workspaceId: ctx.workspaceId, clientId, projectId, operation: input.operation, mode, params };
   const records = await HANDLERS[input.operation].listRecords(ctx, jobInfo);
-  if (records.length === 0) throw nothingToProcess(mode);
+  if (records.length === 0) throw await nothingToProcess(ctx, input.operation, mode, { clientId, projectId });
   if (records.length > settings.maxRecordsPerJob) throw badRequest(`This job would process ${records.length} records; the configured maximum is ${settings.maxRecordsPerJob}. Select fewer records.`);
   if (settings.confirmAboveRecords > 0 && records.length > settings.confirmAboveRecords && !input.confirmed)
     return { needsConfirmation: true as const, records: records.length, batches: Math.ceil(records.length / settings.batchSize), provider: status.provider, model: status.model };
@@ -163,14 +163,36 @@ export async function listJobs(ctx: Ctx, filter: { projectId?: string; clientId?
 
 /* --------------------------- manual structured import --------------------------- */
 
-/** Plain-language "nothing to do" error; details.reason lets the UI offer "use all items instead". */
-function nothingToProcess(mode: JobMode) {
+/**
+ * Plain-language "nothing to do" error. details.reason lets the UI show a calm notice with
+ * one-click choices instead of an error; details.waiting explains items that are not used yet.
+ */
+async function nothingToProcess(ctx: Ctx, operation: string, mode: JobMode, scope: { clientId: string | null; projectId: string | null }) {
+  const waiting = await waitingHint(ctx, operation, scope).catch(() => null);
   return mode === "missing_only"
-    ? badRequest(
-        "Every item already has a result, so there is nothing new to send. To run it again for all items, choose “Everything (redo all)” — or tick the rows you want. Results you already approved are never overwritten.",
-        { reason: "nothing_to_process" },
-      )
-    : badRequest("There is nothing to process here yet. Add or approve the items this step needs first.");
+    ? badRequest(`Everything here already has an AI result.${waiting ? ` ${waiting}` : ""}`, { reason: "nothing_to_process", waiting })
+    : badRequest(waiting ?? "There is nothing to process here yet. Add or approve the items this step needs first.", { reason: "nothing_to_process", waiting });
+}
+
+/** Items that exist but are not used by an AI step until they are approved. */
+async function waitingHint(ctx: Ctx, operation: string, { clientId, projectId }: { clientId: string | null; projectId: string | null }): Promise<string | null> {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  if (operation === "topic_generation" && projectId) {
+    const [r] = await ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(s.entityRelationships)
+      .where(and(eq(s.entityRelationships.projectId, projectId), eq(s.entityRelationships.reviewStatus, "pending")));
+    if (r?.n) return `${plural(r.n, "relationship is", "relationships are")} still waiting for approval on the Relationships page. Only approved relationships become topics - approve them, then run this again.`;
+  }
+  const usesEntities = ["relationship_generation", "variable_mapping", "attribute_generation", "context_applicability"];
+  if (usesEntities.includes(operation) && clientId) {
+    const [r] = await ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(s.clientEntities)
+      .where(and(eq(s.clientEntities.clientId, clientId), eq(s.clientEntities.status, "pending")));
+    if (r?.n) return `${plural(r.n, "entity is", "entities are")} still waiting for approval on the Entities page. Only approved entities are used here - approve them, then run this again.`;
+  }
+  return null;
 }
 
 export async function manualPrompt(ctx: Ctx, input: CreateJobInput & { skipRecordIds?: string[] }) {
@@ -181,7 +203,7 @@ export async function manualPrompt(ctx: Ctx, input: CreateJobInput & { skipRecor
   const h = HANDLERS[input.operation];
   const settings = await getAiSettings(ctx.db, ctx.workspaceId);
   const listed = await h.listRecords(ctx, info);
-  if (!listed.length) throw nothingToProcess(mode);
+  if (!listed.length) throw await nothingToProcess(ctx, input.operation, mode, { clientId, projectId });
   // batches already pasted in this dialog are skipped, so "Next batch" moves on even in "redo all" mode
   const skip = new Set(input.skipRecordIds ?? []);
   const all = listed.filter((r) => !skip.has(r));

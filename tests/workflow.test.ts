@@ -169,8 +169,8 @@ describe("P-Entity workflow (manual AI import path)", () => {
     const live = all.filter((e) => e.status === "approved" || e.status === "pending");
     for (const e of live) await ctx.db.insert(s.entityAttributes).values({ clientEntityId: e.id, name: "Test attr", status: "pending", source: "manual" });
     const err = await jobs.manualPrompt(ctx, { operation: "attribute_generation", clientId: S.clientId, mode: "missing_only" }).catch((e) => e);
-    expect(err.message).toMatch(/Everything \(redo all\)/);
-    expect(err.details).toEqual({ reason: "nothing_to_process" });
+    expect(err.message).toMatch(/already has an AI result/);
+    expect(err.details).toMatchObject({ reason: "nothing_to_process" });
     // "redo all" with small batches: Next batch moves forward because done batches are skipped
     await st.saveAiSettings(ctx, { batchSize: 5 });
     try {
