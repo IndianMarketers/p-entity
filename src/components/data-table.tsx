@@ -16,6 +16,10 @@ export interface Column<T> {
   className?: string;
   /** do not include in text search */
   noSearch?: boolean;
+  /** let a long header wrap onto several lines (width is then the column's max width too) */
+  wrapHeader?: boolean;
+  /** tooltip on the header */
+  headerTitle?: string;
 }
 
 export function DataTable<T>({
@@ -212,8 +216,12 @@ export function DataTable<T>({
                   <th
                     key={c.key}
                     scope="col"
-                    style={c.width ? { minWidth: c.width } : undefined}
-                    className="border-b border-slate-200 bg-slate-50/95 px-2.5 py-2.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase backdrop-blur dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    style={c.width ? (c.wrapHeader ? { minWidth: c.width, maxWidth: c.width } : { minWidth: c.width }) : undefined}
+                    title={c.headerTitle}
+                    className={cn(
+                      "border-b border-slate-200 bg-slate-50/95 px-2.5 py-2.5 text-[11px] font-semibold tracking-wide text-slate-500 backdrop-blur dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+                      c.wrapHeader ? "align-bottom leading-tight whitespace-normal" : "whitespace-nowrap uppercase",
+                    )}
                     aria-sort={sort?.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
                   >
                     {c.sortable !== false ? (

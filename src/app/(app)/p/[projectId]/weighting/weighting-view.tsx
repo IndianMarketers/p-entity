@@ -62,7 +62,10 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
     { key: "attributes", header: "Attributes", value: (r) => r.attributes.join("; "), hidden: true },
     ...vars.map<Column<Row>>((v) => ({
       key: v.id,
-      header: `${v.code} (${Number(v.weight)}%)`,
+      header: `${v.name} (${Number(v.weight)}%)`,
+      headerTitle: `${v.code} · ${v.name} · weight ${Number(v.weight)}%`,
+      wrapHeader: true,
+      width: 110,
       value: (r) => r.mappings[v.id].value,
       noSearch: true,
       cell: (r) => {
@@ -73,7 +76,7 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
             disabled={readOnly}
             onClick={() => toggle(r, v)}
             title={`${v.name}: ${humanize(m.value)}${m.reason ? ` - ${m.reason}` : ""}${m.value !== "unreviewed" && !m.userReviewed ? " (AI suggestion, not yet confirmed)" : ""}. Click to cycle Yes → No → Unreviewed.`}
-            aria-label={`${r.entity.name} ${v.code}: ${m.value}`}
+            aria-label={`${r.entity.name} - ${v.name}: ${m.value}`}
             className={cn(
               "flex h-6 w-11 items-center justify-center rounded text-[11px] font-semibold ring-1 ring-inset",
               m.value === "yes" && "bg-emerald-600 text-white ring-emerald-600",
@@ -87,7 +90,7 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
         );
       },
     })),
-    { key: "applicable", header: "Applicable variables", value: (r) => vars.filter((v) => r.mappings[v.id].value === "yes").map((v) => v.code).join(", "), hidden: true },
+    { key: "applicable", header: "Factors = Yes", value: (r) => vars.filter((v) => r.mappings[v.id].value === "yes").map((v) => v.name).join(", "), hidden: true },
     { key: "count", header: "Yes count", value: (r) => r.result.variableCount, cell: (r) => <span className="tabular-nums">{r.result.variableCount}</span> },
     { key: "cov", header: "% of factors = Yes", value: (r) => r.result.variableCoverage, hidden: true, cell: (r) => <span className="tabular-nums">{r.result.variableCoverage.toFixed(0)}%</span> },
     {
@@ -104,7 +107,7 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
     {
       key: "reason",
       header: "Why Yes",
-      value: (r) => vars.filter((v) => r.mappings[v.id].reason).map((v) => `${v.code}: ${r.mappings[v.id].reason}`).join(" | "),
+      value: (r) => vars.filter((v) => r.mappings[v.id].reason).map((v) => `${v.name}: ${r.mappings[v.id].reason}`).join(" | "),
       hidden: true,
       cell: (r) => (
         <div className="max-w-[320px] text-xs text-slate-600 dark:text-slate-300">
@@ -112,7 +115,7 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
             .filter((v) => r.mappings[v.id].value === "yes" && r.mappings[v.id].reason)
             .map((v) => (
               <div key={v.id}>
-                <b>{v.code}</b>: {r.mappings[v.id].reason}
+                <b>{v.name}</b>: {r.mappings[v.id].reason}
               </div>
             ))}
         </div>
