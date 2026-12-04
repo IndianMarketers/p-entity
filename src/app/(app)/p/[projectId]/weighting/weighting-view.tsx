@@ -7,10 +7,9 @@ import { Badge, Button, Card, Dialog, Input, Notice, PageHeader, Select, Stat, T
 import { DataTable, type Column } from "@/components/data-table";
 import { AiPanel } from "@/components/ai-panel";
 import { ImportWizard } from "@/components/import-wizard";
-import { VBar } from "@/components/charts";
 import { useAction } from "@/components/rpc";
 import { StepGuide, MoreMenu } from "@/components/step-guide";
-import { calculateEntityWeight, assignPriorityBand, coverageDistribution, type MappingValue } from "@/lib/calc/weighting";
+import { calculateEntityWeight, type MappingValue } from "@/lib/calc/weighting";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
@@ -25,7 +24,6 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
   const [selected, setSelected] = useState<string[]>([]);
   const [editRow, setEditRow] = useState<Row | null>(null);
   const [imp, setImp] = useState(false);
-  const [bands, setBands] = useState<Array<{ label: string; minPct: number }>>(matrix?.bands?.length ? matrix.bands.map((b: any) => ({ label: b.label, minPct: b.minPct })) : []);
   const [bulkVar, setBulkVar] = useState("");
 
   if (!matrix)
@@ -55,7 +53,6 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
   };
 
   const complete = rows.filter((r) => r.result.isComplete);
-  const dist = coverageDistribution(complete.map((r) => r.result.weightedCoverage), 10);
   const unconfirmed = rows.filter((r) => vars.some((v) => r.mappings[v.id].value !== "unreviewed" && !r.mappings[v.id].userReviewed)).length;
 
   const columns: Column<Row>[] = [
@@ -92,22 +89,21 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
     })),
     { key: "applicable", header: "Applicable variables", value: (r) => vars.filter((v) => r.mappings[v.id].value === "yes").map((v) => v.code).join(", "), hidden: true },
     { key: "count", header: "Yes count", value: (r) => r.result.variableCount, cell: (r) => <span className="tabular-nums">{r.result.variableCount}</span> },
-    { key: "cov", header: "Variable coverage", value: (r) => r.result.variableCoverage, hidden: true, cell: (r) => <span className="tabular-nums">{r.result.variableCoverage.toFixed(0)}%</span> },
+    { key: "cov", header: "% of factors = Yes", value: (r) => r.result.variableCoverage, hidden: true, cell: (r) => <span className="tabular-nums">{r.result.variableCoverage.toFixed(0)}%</span> },
     {
       key: "wdc",
-      header: "Score (weighted coverage)",
+      header: "Score",
       value: (r) => r.result.weightedCoverage,
       cell: (r) => (
-        <span className={cn("font-semibold tabular-nums", !r.result.isComplete && "text-slate-400")} title={r.result.isComplete ? "All variables reviewed" : "Preliminary: some variables are unreviewed (not treated as No)"}>
+        <span className={cn("font-semibold tabular-nums", !r.result.isComplete && "text-slate-400")} title={r.result.isComplete ? "Final: every factor answered" : "Not final yet: some factors are still “?” (they are not counted as No)"}>
           {r.result.weightedCoverage.toFixed(2)}%{!r.result.isComplete && "*"}
         </span>
       ),
     },
     { key: "crit", header: "Criticality", value: (r) => r.entity.criticality, hidden: true, cell: (r) => <span className="text-xs">{humanize(r.entity.criticality)}</span> },
-    { key: "band", header: "Priority band", value: (r) => assignPriorityBand(r.result.weightedCoverage, bands, r.result.isComplete), filter: true, hidden: bands.length === 0 },
     {
       key: "reason",
-      header: "Mapping reasoning",
+      header: "Why Yes",
       value: (r) => vars.filter((v) => r.mappings[v.id].reason).map((v) => `${v.code}: ${r.mappings[v.id].reason}`).join(" | "),
       hidden: true,
       cell: (r) => (
@@ -175,14 +171,14 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
         }
       />
       <StepGuide step="weighting" />
-      {readOnly && <Notice tone="info">This is a superseded framework version. Its historical scores are read-only and remain associated with this version.</Notice>}
+      {readOnly && <Notice tone="info">You are looking at an old version of the decision factors. Its scores are kept for history and can't be edited.</Notice>}
       {!readOnly &&
         versions
           .filter((v) => v.status === "superseded")
           .slice(0, 1)
           .map((v) => (
             <div key={v.id} className="mb-3 flex flex-wrap items-center gap-2">
-              <Notice tone="info">A previous version (v{v.version}) exists. You can explicitly carry its Yes/No decisions over (matching variable codes); carried values must be re-confirmed before approval.</Notice>
+              <Notice tone="info">You have Yes/No answers from an older version (v{v.version}). You can copy them over to save time - you'll still need to confirm them before approving.</Notice>
               <Button size="sm" onClick={() => run("weighting.carryOver", { clientId: client.id, fromVersionId: v.id, toVersionId: matrix.version.id }, { success: (n: number) => `${n} mappings carried over and recalculated` })}>
                 Carry over from v{v.version} and recalculate
               </Button>
@@ -190,10 +186,10 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
           ))}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Approved entities" value={rows.length} />
-        <Stat label="Fully mapped" value={complete.length} hint={`${rows.length ? Math.round((complete.length / rows.length) * 100) : 0}% entity mapping coverage`} />
-        <Stat label="AI values unconfirmed" value={unconfirmed} tone={unconfirmed ? "warn" : undefined} />
-        <Stat label="Approved results" value={rows.filter((r) => r.result.status === "approved").length} tone="ok" />
-        <Stat label="Entity set" value={<Badge status={client.entitySetStatus === "in_review" ? "requires_review" : client.entitySetStatus} />} hint="must be approved before final weighting" />
+        <Stat label="All Yes/No answered" value={complete.length} hint={`${rows.length ? Math.round((complete.length / rows.length) * 100) : 0}% of entities`} />
+        <Stat label="AI answers to confirm" value={unconfirmed} tone={unconfirmed ? "warn" : undefined} />
+        <Stat label="Scores approved" value={rows.filter((r) => r.result.status === "approved").length} tone="ok" />
+        <Stat label="Entity list" value={<Badge status={client.entitySetStatus === "in_review" ? "requires_review" : client.entitySetStatus} />} hint="must be approved before scores can be approved" />
       </div>
       {!readOnly && (
         <div className="mb-4">
@@ -251,55 +247,6 @@ export function WeightingView({ projectId, client, matrix, versions }: { project
       <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500">
         <Info className="h-3 w-3" /> Score = sum of the weights marked Yes. * = not finished (some cells still “?”). Dashed purple outline = suggestion you haven&apos;t confirmed yet.
       </p>
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <Card title="Weighted decision coverage distribution" description="Only fully mapped entities. Use it to configure bands - bands are not scientifically validated thresholds.">
-          <VBar data={dist.map((d) => ({ name: d.bucket, value: d.count }))} />
-        </Card>
-        <Card
-          title="Priority bands (research attention)"
-          description="Bands control research depth only. 80% weight does not mean eight articles; no minimum topic count per entity. Example labels need thresholds set after reviewing the distribution."
-          actions={
-            <Button size="sm" variant="primary" onClick={() => run("weighting.bands", { clientId: client.id, bands }, { success: "Bands saved" })}>
-              Save bands
-            </Button>
-          }
-        >
-          <div className="space-y-2">
-            {bands.map((b, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <Input aria-label="Band label" value={b.label} onChange={(e) => setBands(bands.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
-                <span className="text-xs whitespace-nowrap">≥</span>
-                <Input aria-label="Minimum percent" type="number" className="w-24" value={b.minPct} onChange={(e) => setBands(bands.map((x, j) => (j === i ? { ...x, minPct: Number(e.target.value) } : x)))} />
-                <span className="text-xs">%</span>
-                <Button size="xs" variant="ghost" onClick={() => setBands(bands.filter((_, j) => j !== i))}>
-                  Remove
-                </Button>
-              </div>
-            ))}
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => setBands([...bands, { label: "", minPct: 0 }])}>
-                Add band
-              </Button>
-              {bands.length === 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    setBands([
-                      { label: "Primary", minPct: 50 },
-                      { label: "Strong", minPct: 35 },
-                      { label: "Supporting", minPct: 20 },
-                      { label: "Contextual", minPct: 0 },
-                    ])
-                  }
-                >
-                  Use example labels
-                </Button>
-              )}
-            </div>
-          </div>
-        </Card>
-      </div>
       {editRow && <ReasonDialog row={editRow} vars={vars} onClose={() => setEditRow(null)} clientId={client.id} versionId={matrix.version.id} />}
       <ImportWizard open={imp} onClose={() => setImp(false)} kind="weightings" action="weighting.import" scope={{ clientId: client.id }} />
     </>
@@ -314,8 +261,8 @@ function ReasonDialog({ row, vars, onClose, clientId, versionId }: { row: Row; v
       open
       wide
       onClose={onClose}
-      title={`${row.entity.code} ${row.entity.name} - variable mapping`}
-      description="Mark Yes only when the relationship is direct and material. Every Yes should have a concise reason."
+      title={`${row.entity.code} ${row.entity.name} - Yes / No answers`}
+      description="Say Yes only when this entity clearly and directly affects the factor. Add a short reason for every Yes."
       footer={
         <Button
           variant="primary"

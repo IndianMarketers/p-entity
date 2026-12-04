@@ -15,7 +15,6 @@ import { listRelationships } from "./relationships";
 import { listTopics, listClusters } from "./topics";
 import { masterEntitiesWithDetail } from "./libraries";
 import { toCsv } from "@/lib/security/spreadsheet";
-import { assignPriorityBand } from "@/lib/calc/weighting";
 
 type Fmt = "pct" | "int" | "text" | "date";
 interface Col {
@@ -225,7 +224,6 @@ export async function buildSheets(ctx: Ctx, projectId: string): Promise<SheetDat
       r.result.variableCoverage / 100,
       r.result.weightedCoverage / 100,
       r.entity.criticality === "not_assessed" ? "" : label(r.entity.criticality),
-      assignPriorityBand(r.result.weightedCoverage, wm?.bands ?? [], r.result.isComplete),
       vars
         .filter((v) => r.mappings[v.id]?.value === "yes" && r.mappings[v.id]?.reason)
         .map((v) => `${v.code}: ${r.mappings[v.id].reason}`)
@@ -255,14 +253,13 @@ export async function buildSheets(ctx: Ctx, projectId: string): Promise<SheetDat
       { header: "Variable Coverage %", width: 12, fmt: "pct" as Fmt },
       { header: "Weighted Decision Coverage %", width: 14, fmt: "pct" as Fmt },
       { header: "Criticality (optional)", width: 12 },
-      { header: "Priority Band", width: 16 },
       { header: "Mapping Reasoning", width: 60 },
       { header: "Review Status", width: 18 },
       { header: "Framework Version", width: 10 },
     ],
     rows: wRows,
     formulas,
-    statusCol: 4 + n + 7,
+    statusCol: 4 + n + 6,
     note: "Variable Count, Variable Coverage and Weighted Decision Coverage are live formulas. Unreviewed is not treated as No; incomplete rows are preliminary.",
   });
 
