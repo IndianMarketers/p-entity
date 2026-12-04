@@ -5,6 +5,7 @@
  *   BASE_URL=http://localhost:3000 npm run e2e
  *
  * Credentials come from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD in .env.local.
+ * The server must run with REQUIRE_LOGIN=true (sign-in is off by default) for the auth checks to pass.
  */
 import "./env";
 

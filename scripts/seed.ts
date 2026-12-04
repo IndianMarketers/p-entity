@@ -41,7 +41,7 @@ export async function seedBase() {
   if (email) {
     let [u] = await db.select().from(s.users).where(eq(s.users.email, email)).limit(1);
     if (!u) {
-      if ((process.env.AUTH_MODE ?? "local") === "local" && (password.length < 10 || password === "change-me-before-use"))
+      if (process.env.REQUIRE_LOGIN === "true" && (process.env.AUTH_MODE ?? "local") === "local" && (password.length < 10 || password === "change-me-before-use"))
         throw new Error("Set SEED_ADMIN_PASSWORD (min 10 chars, not the placeholder) in .env.local before seeding.");
       [u] = await db.insert(s.users).values({ email, name: "Admin", passwordHash: password ? await hashPassword(password) : null }).returning();
       console.log(`Created admin user ${email}`);

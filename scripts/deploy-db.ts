@@ -6,8 +6,6 @@
  */
 import "./env";
 import { closeDb } from "../src/db";
-import { runMigrations } from "../src/db/migrate";
-import { getDb } from "../src/db";
 import { seedBase } from "./seed";
 
 async function main() {
@@ -15,12 +13,8 @@ async function main() {
     console.warn("[deploy-db] DATABASE_URL is not set - skipping migrations. The deployed app will not work until you add it.");
     return;
   }
-  if (process.env.SEED_ADMIN_EMAIL) {
-    await seedBase(); // also runs migrations
-  } else {
-    await runMigrations(await getDb());
-    console.log("[deploy-db] Migrations applied. SEED_ADMIN_EMAIL not set, so no admin user was created.");
-  }
+  // Migrations + workspace + industry presets (+ the admin user when SEED_ADMIN_EMAIL is set). Safe to re-run.
+  await seedBase();
 }
 
 main()

@@ -46,23 +46,37 @@ export interface SessionUser {
 }
 
 /**
- * AUTH_MODE=none: no sign-in screen. Everyone using the app acts as the workspace owner.
- * Default when AUTH_MODE is not set, except in production builds (which keep "local" unless told otherwise).
+ * Sign-in is OFF by default (locally and on Vercel): there is no login screen and everyone using the
+ * app acts as the workspace owner. Set REQUIRE_LOGIN=true to turn sign-in back on; AUTH_MODE
+ * (local | supabase) then chooses how people sign in. AUTH_MODE=none also keeps it off.
  */
 export function authDisabled() {
-  const mode = process.env.AUTH_MODE ?? (process.env.NODE_ENV === "production" ? "local" : "none");
-  return mode === "none";
+  if (process.env.AUTH_MODE === "none") return true;
+  return process.env.REQUIRE_LOGIN !== "true";
 }
 
 /** The workspace owner (or first admin) - the user everyone acts as when sign-in is switched off. */
 async function defaultUser(): Promise<SessionUser | null> {
   const db = await getDb();
-  const rows = await db
-    .select({ id: users.id, email: users.email, name: users.name, active: users.isActive, workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
-    .from(workspaceMembers)
-    .innerJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(inArray(workspaceMembers.role, ["owner", "admin"]));
-  const u = rows.filter((r) => r.active).sort((a, b) => (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1))[0];
+  const find = async () => {
+    const rows = await db
+      .select({ id: users.id, email: users.email, name: users.name, active: users.isActive, workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
+      .where(inArray(workspaceMembers.role, ["owner", "admin"]));
+    return rows.filter((r) => r.active).sort((a, b) => (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1))[0];
+  };
+  let u = await find();
+  if (!u) {
+    // Empty database (e.g. a brand-new deployment): create the workspace and its owner so the app opens.
+    let [ws] = await db.select().from(workspaces).limit(1);
+    if (!ws) [ws] = await db.insert(workspaces).values({ name: process.env.SEED_WORKSPACE_NAME || "Indian Marketers" }).returning();
+    const email = (process.env.SEED_ADMIN_EMAIL || "owner@workspace.local").trim().toLowerCase();
+    let [owner] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (!owner) [owner] = await db.insert(users).values({ email, name: "Admin", passwordHash: null }).onConflictDoNothing().returning();
+    if (owner) await db.insert(workspaceMembers).values({ workspaceId: ws.id, userId: owner.id, role: "owner" }).onConflictDoNothing();
+    u = await find();
+  }
   if (!u) return null;
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, u.workspaceId)).limit(1);
   return { id: u.id, email: u.email, name: u.name, workspaceId: u.workspaceId, workspaceName: ws?.name ?? "", role: u.role as Role };

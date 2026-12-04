@@ -61,13 +61,12 @@ Use any PostgreSQL 14+ database. A Supabase free-tier project works:
    | Variable | Value |
    | --- | --- |
    | `DATABASE_URL` | the pooled PostgreSQL connection string |
-   | `AUTH_MODE` | `local` (sign-in with email + password). Use `none` only for a private demo: anyone with the link gets full access. |
-   | `AUTH_SECRET` | 32+ random characters, e.g. `openssl rand -base64 48` |
-   | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | the first admin account, created at build time (password: 10+ characters) |
+   | `SEED_ADMIN_EMAIL` | optional: the email of the workspace owner everyone acts as |
+   | `REQUIRE_LOGIN` | leave empty: **there is no login screen** and anyone with the link has full access. Set `true` to require sign-in (then also set `AUTH_MODE=local`, `AUTH_SECRET` with 32+ random characters, and `SEED_ADMIN_PASSWORD` with 10+ characters). |
    | `AI_PROVIDER` + its key | e.g. `AI_PROVIDER=groq` and `GROQ_API_KEY=...` |
    | `MAX_UPLOAD_MB` / `NEXT_PUBLIC_MAX_UPLOAD_MB` | optional; defaults to 4 on Vercel, because Vercel rejects request bodies over 4.5 MB |
 
-4. Deploy. Open `/api/health` to check the database connection, then sign in with the seed admin.
+4. Deploy. Open `/api/health` to check the database connection, then open the site (no sign-in unless `REQUIRE_LOGIN=true`).
 
 **How AI jobs run on Vercel.** No worker process is needed. On Vercel the job runner switches itself to `serverless` mode:
 - after a job is created, retried or checked, the API route keeps working on queued batches after sending its response (`after()`, up to the route's `maxDuration` of 300 s);
@@ -106,6 +105,8 @@ Host it on any always-on Node host, for example a small VM, a container service,
 `.env`, `.env.local` and `data/` are git-ignored. Rotate any key that was ever committed.
 
 ## 6. Authentication setup in production
+
+Sign-in is off unless `REQUIRE_LOGIN=true` is set. With it on:
 
 - **Local mode:** create users with **Settings → Team & access** or `npm run user:create`. Share initial passwords out of band.
 - **Supabase mode:** create users in Supabase Auth, then add the same email as a workspace member in the app (no password).
