@@ -1,12 +1,12 @@
 node_modules/
 .next/
-out/
-coverage/
+/out/
+/coverage/
 *.tsbuildinfo
 next-env.d.ts
 
-# local embedded database + uploads
-data/
+# local embedded database + uploads (top-level folder only: src/data holds code)
+/data/
 
 # secrets
 .env
