@@ -132,31 +132,11 @@ export function RelationshipsView({ project, client, relationships, entities, co
               },
               { key: "attr", header: "Angle", value: (r) => r.attribute, width: 120, cell: (r) => <EditableText value={r.attribute} onSave={(v) => run("relationships.update", { projectId: pid, id: r.id, patch: { attribute: v } }, { success: "Saved" })} /> },
               {
-                key: "type",
-                header: "Link",
-                value: (r) => humanize(r.relationshipType),
-                filter: true,
-                cell: (r) => (
-                  <Select
-                    aria-label="How the entities are linked"
-                    title="How the main entity is linked to the others"
-                    className="h-7 w-auto border-transparent bg-transparent pl-1 text-xs text-slate-600 hover:border-slate-300 dark:bg-transparent dark:text-slate-300"
-                    value={r.relationshipType}
-                    onChange={(e) => run("relationships.update", { projectId: pid, id: r.id, patch: { relationshipType: e.target.value } }, { success: "Saved" })}
-                  >
-                    {RELATIONSHIP_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {humanize(t)}
-                      </option>
-                    ))}
-                  </Select>
-                ),
-              },
-              {
                 key: "weight",
-                header: "Score",
+                header: "Importance",
+                headerTitle: "The main entity's score from step 4 (Score entities): how much it matters to buyers",
                 value: (r) => r.primaryWeight ?? -1,
-                cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : <span className="text-slate-600 tabular-nums dark:text-slate-300" title="Score of the main entity (from Score entities)">{r.primaryWeight}%</span>),
+                cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : <span className="text-slate-600 tabular-nums dark:text-slate-300" title="The main entity's score from step 4 (Score entities)">{r.primaryWeight}%</span>),
               },
               { key: "status", header: "Status", value: (r) => r.reviewStatus, filter: true, cell: (r) => <Badge status={r.reviewStatus} /> },
               // Extra detail - off by default, switch on with "Columns".
