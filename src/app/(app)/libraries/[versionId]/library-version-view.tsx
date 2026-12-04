@@ -19,7 +19,7 @@ export function LibraryVersionView({ library, version, entities, families, versi
   const [publishOpen, setPublishOpen] = useState(false);
   const [famName, setFamName] = useState("");
   const [del, setDel] = useState<string[] | null>(null);
-  const [n, setN] = useState({ name: "", family: families[0]?.name ?? "", definition: "", attributes: [] as string[], aliases: [] as string[], role: "primary", level: "generic", audience: false });
+  const [n, setN] = useState({ name: "", family: families[0]?.name ?? "", definition: "", attributes: [] as string[], aliases: [] as string[], level: "generic", audience: false });
   const upd = (id: string, patch: Record<string, unknown>) => run("library.updateEntity", { entityId: id, patch }, { success: "Saved" });
 
   return (
@@ -141,7 +141,6 @@ export function LibraryVersionView({ library, version, entities, families, versi
           { key: "aliases", header: "Aliases", value: (r) => r.aliases.join("; "), hidden: true },
           { key: "parent", header: "Parent", value: (r) => r.parentCode, hidden: true },
           { key: "level", header: "Level", value: (r) => r.level, filter: true },
-          { key: "role", header: "Role", value: (r) => r.role, filter: true },
           { key: "appl", header: "Applicability", value: (r) => r.applicabilityType, hidden: true },
           { key: "aud", header: "Audience concept", value: (r) => (r.isAudienceConcept ? "Yes" : "No"), filter: true, hidden: true },
           { key: "source", header: "Source", value: (r) => r.source, filter: true },
@@ -161,7 +160,7 @@ export function LibraryVersionView({ library, version, entities, families, versi
             onClick={async () => {
               await run(
                 "library.addEntities",
-                { versionId: version.id, items: [{ name: n.name, family: n.family, definition: n.definition, attributes: n.attributes, aliases: n.aliases, role: n.audience ? "contextual" : n.role, level: n.level }] },
+                { versionId: version.id, items: [{ name: n.name, family: n.family, definition: n.definition, attributes: n.attributes, aliases: n.aliases, level: n.level, isAudienceConcept: n.audience }] },
                 { success: (r: { duplicates: unknown[] }) => (r.duplicates.length ? "Added - duplicate name flagged" : "Entity added"), key: "library.addEntities" },
               );
               setAddOpen(false);
@@ -193,22 +192,13 @@ export function LibraryVersionView({ library, version, entities, families, versi
           <Field label="Aliases / synonyms">
             <TagInput value={n.aliases} onChange={(v) => setN({ ...n, aliases: v })} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Level">
-              <Select value={n.level} onChange={(e) => setN({ ...n, level: e.target.value })}>
-                {["generic", "sub_entity", "specific_concept", "named_instance"].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Role">
-              <Select value={n.role} onChange={(e) => setN({ ...n, role: e.target.value })}>
-                {["primary", "secondary", "attribute_concept", "contextual", "conditional"].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+          <Field label="Level">
+            <Select value={n.level} onChange={(e) => setN({ ...n, level: e.target.value })}>
+              {["generic", "sub_entity", "specific_concept", "named_instance"].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </Select>
+          </Field>
           <label className="flex items-center gap-2 text-xs">
             <Checkbox checked={n.audience} onChange={(v) => setN({ ...n, audience: v })} /> Audience / persona concept (tagged distinctly, not a topic)
           </label>

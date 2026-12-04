@@ -236,7 +236,6 @@ const entityLibrary: Handler = {
         attributes: e.attributes,
         aliases: e.aliases,
         level: e.level,
-        role: e.role,
         applicability: e.applicability_type,
         isAudienceConcept: e.is_audience_concept,
         parent: e.parent,

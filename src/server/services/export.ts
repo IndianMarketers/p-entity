@@ -145,13 +145,12 @@ export async function buildSheets(ctx: Ctx, projectId: string): Promise<SheetDat
       { header: "Aliases", width: 26 },
       { header: "Parent", width: 10 },
       { header: "Level", width: 14 },
-      { header: "Role", width: 14 },
       { header: "Applicability Type", width: 14 },
       { header: "Audience Concept", width: 10 },
       { header: "Source", width: 12 },
       { header: "Original Ref", width: 12 },
     ],
-    rows: master.map((e) => [e.code, e.name, e.family, e.definition, e.attributes.join("; "), e.aliases.join("; "), e.parentCode, label(e.level), label(e.role), label(e.applicabilityType), e.isAudienceConcept ? "Yes" : "No", e.source, e.originalRef]),
+    rows: master.map((e) => [e.code, e.name, e.family, e.definition, e.attributes.join("; "), e.aliases.join("; "), e.parentCode, label(e.level), label(e.applicabilityType), e.isAudienceConcept ? "Yes" : "No", e.source, e.originalRef]),
     note: master.length ? undefined : "No master library linked to this client.",
   });
 
@@ -166,7 +165,6 @@ export async function buildSheets(ctx: Ctx, projectId: string): Promise<SheetDat
       { header: "Definition", width: 60 },
       { header: "Attributes", width: 40 },
       { header: "Level", width: 14 },
-      { header: "Role", width: 14 },
       { header: "Source", width: 16 },
       { header: "Original Ref", width: 12 },
       { header: "Criticality", width: 12 },
@@ -174,8 +172,8 @@ export async function buildSheets(ctx: Ctx, projectId: string): Promise<SheetDat
       { header: "Merged Into", width: 10 },
       { header: "Version", width: 8, fmt: "int" },
     ],
-    rows: ce.map((e) => [e.code, e.name, e.familyName, e.definition, e.attributes.join("; "), label(e.level), label(e.role), label(e.source), e.originalRef, label(e.criticality), label(e.status), e.mergedIntoCode, e.version]),
-    statusCol: 10,
+    rows: ce.map((e) => [e.code, e.name, e.familyName, e.definition, e.attributes.join("; "), label(e.level), label(e.source), e.originalRef, label(e.criticality), label(e.status), e.mergedIntoCode, e.version]),
+    statusCol: 9,
   });
 
   /* 04 Variables */

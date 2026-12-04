@@ -86,7 +86,7 @@ export const ACTIONS: Record<string, Action> = {
   "library.addEntities": a(
     z.object({
       versionId: id,
-      items: z.array(z.object({ name: z.string().min(1), family: z.string().optional(), definition: z.string().optional(), attributes: z.array(z.string()).optional(), aliases: z.array(z.string()).optional(), level: z.string().optional(), role: z.string().optional() })).max(2000),
+      items: z.array(z.object({ name: z.string().min(1), family: z.string().optional(), definition: z.string().optional(), attributes: z.array(z.string()).optional(), aliases: z.array(z.string()).optional(), level: z.string().optional(), role: z.string().optional(), isAudienceConcept: z.boolean().optional() })).max(2000),
     }),
     (c, i) => libs.addMasterEntities(c, i.versionId, i.items),
   ),

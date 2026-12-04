@@ -151,21 +151,6 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
               { key: "status", header: "Status", value: (r) => r.status, filter: true, cell: (r) => <Badge status={r.status}>{humanize(r.status)}{r.mergedIntoCode ? ` → ${r.mergedIntoCode}` : ""}</Badge> },
               { key: "level", header: "Level", value: (r) => r.level, hidden: true, filter: true },
               {
-                key: "role",
-                header: "Role",
-                value: (r) => r.role,
-                filter: true,
-                cell: (r) => (
-                  <Select aria-label="Entity role" className="h-7 w-auto text-xs" value={r.role} onChange={(e) => edit(r.id, { role: e.target.value })}>
-                    {["primary", "secondary", "attribute_concept", "contextual", "conditional"].map((x) => (
-                      <option key={x} value={x}>
-                        {humanize(x)}
-                      </option>
-                    ))}
-                  </Select>
-                ),
-              },
-              {
                 key: "criticality",
                 header: "Criticality (optional)",
                 value: (r) => r.criticality,

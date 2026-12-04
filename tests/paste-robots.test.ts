@@ -64,11 +64,12 @@ describe("forgiving option fields in AI answers", () => {
         { ...base, is_audience_concept: "Yes", level: "Sub Entity" },
       ],
     });
+    // "role" was removed from the app; old answers that still contain it are accepted and the role ignored
     expect(r.success).toBe(true);
-    const roles = (r.data as { entities: Array<{ role: string; level: string; is_audience_concept: boolean }> }).entities;
-    expect(roles.map((e) => e.role)).toEqual(["primary", "secondary", "attribute_concept", "attribute_concept", "secondary", "secondary", "secondary"]);
-    expect(roles[6].level).toBe("sub_entity");
-    expect(roles[6].is_audience_concept).toBe(true);
+    const rows = (r.data as { entities: Array<Record<string, unknown>> }).entities;
+    expect(rows.every((e) => !("role" in e))).toBe(true);
+    expect(rows[6].level).toBe("sub_entity");
+    expect(rows[6].is_audience_concept).toBe(true);
   });
 
   it("Yes/No for decision-factor mapping, but never guesses an unclear answer", () => {
@@ -80,7 +81,8 @@ describe("forgiving option fields in AI answers", () => {
 
   it("lists the allowed values in the prompt", () => {
     const prompt = buildUserPrompt(OPERATIONS.entity_library, [["x", {}]]);
-    expect(prompt).toContain('- entities.role: "primary" | "secondary" | "attribute_concept" | "contextual" | "conditional"');
+    expect(prompt).not.toContain("role");
+    expect(prompt).toContain('- entities.level: "generic" | "sub_entity" | "specific_concept" | "named_instance"');
     expect(prompt).toContain("- entities.is_audience_concept: true | false");
     const topics = buildUserPrompt(OPERATIONS.topic_generation, [["x", {}]]);
     expect(topics).toContain("topics.suggested_destination:");
