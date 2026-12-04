@@ -181,8 +181,16 @@ async function main() {
       ],
     }),
   });
-  const dupSkips = (topicsRes.messages as string[]).filter((m) => /Duplicate of/.test(m)).length; // re-runs on the same DB
-  ok(topicsRes.ok + dupSkips === 2 && topicsRes.failed === 1, `2 generic topics created or already present (${topicsRes.ok} new); context-specific topic dropped without approved context`);
+  const msgs = topicsRes.messages as string[];
+  if (process.env.E2E_DEBUG) console.log(JSON.stringify({ ok: topicsRes.ok, failed: topicsRes.failed, msgs }));
+  const dupSkips = msgs.filter((m) => /Duplicate of|almost the same as/.test(m)).length; // near-twins, and re-runs on the same DB
+  ok(topicsRes.ok + dupSkips === 2 && msgs.some((m) => /almost the same as/.test(m)) && topicsRes.failed === 1, `1 generic topic created or already present (${topicsRes.ok} new); its near-twin skipped as a duplicate; context-specific topic dropped without approved context`);
+  // a person can still add the near-twin by hand; consolidation then suggests merging the two
+  // (the AI prompt uses short codes like E001 / R0001; the API wants the real ids, read from the pages)
+  const uuidFor = (page: string, code: string) => page.match(new RegExp(`id\\\\":\\\\"([0-9a-f-]{36})\\\\"[^{}]{0,600}?code\\\\":\\\\"${code}\\\\"`))?.[1];
+  const entHtml = await (await http(`/p/${pid}/entities`)).text();
+  const relHtml = await (await http(`/p/${pid}/relationships`)).text();
+  await rpc("topics.create", { projectId: pid, topic: { relationshipId: uuidFor(relHtml, tRel.id), primaryEntityId: uuidFor(entHtml, tRel.primary.id), supportingEntityIds: [uuidFor(entHtml, tRel.supporting[0].id)], topicType: "generic", broadTopic: "Land Due Diligence", mediumTopic: "Property Title and Ownership Verification", narrowTopic: "How to Verify Property Title and Ownership Before Buying a Plot" } }).catch((e) => console.error("  (could not add near-twin topic: " + e.message + ")"));
   const cons = await rpc<any>("consolidation.compute", { projectId: pid });
   const clusters = await rpc<any>("jobs.list", { projectId: pid }).then(() => http(`/p/${pid}/review?tab=consolidation`)).then((r) => r.text());
   ok(cons.clustersCreated >= 1 || /G0001/.test(clusters), `consolidation groups found (${cons.clustersCreated} new, ${cons.method})`);

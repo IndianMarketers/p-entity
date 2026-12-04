@@ -269,28 +269,51 @@ const MAX_RATE_LIMIT_WAITS = 6;
 const g = globalThis as unknown as { __pentityRunner?: { timer?: NodeJS.Timeout; busy: boolean; started: boolean } };
 const runner = (g.__pentityRunner ??= { busy: false, started: false });
 
+/**
+ * How queued AI jobs get run:
+ *  - inprocess  : a timer inside the long-running Next.js server (local / single machine; default)
+ *  - external   : a separate `npm run worker` process
+ *  - serverless : no background process (Vercel). The API route runs jobs after its response, in
+ *                 time-boxed chunks; the AI panel's status polling keeps the next chunk going.
+ */
+export function runnerMode(): "inprocess" | "external" | "serverless" {
+  const m = process.env.JOB_RUNNER || (process.env.VERCEL ? "serverless" : "inprocess");
+  return m === "external" || m === "serverless" ? m : "inprocess";
+}
+
 export function ensureRunner() {
   if (runner.started) return;
-  if ((process.env.JOB_RUNNER ?? "inprocess") !== "inprocess") return;
+  if (runnerMode() !== "inprocess") return;
   runner.started = true;
   runner.timer = setInterval(() => void tick(), 3000);
   runner.timer.unref?.();
 }
 
 export function kickRunner() {
-  if ((process.env.JOB_RUNNER ?? "inprocess") !== "inprocess") return;
+  if (runnerMode() !== "inprocess") return;
   ensureRunner();
   setTimeout(() => void tick(), 50);
 }
 
-export async function tick(): Promise<boolean> {
+/** Seconds a serverless invocation may spend starting new batches (keep below the route's maxDuration). */
+const serverlessBudgetMs = () => Number(process.env.JOB_TIME_BUDGET_S ?? 200) * 1000;
+
+/** Serverless mode: work through queued jobs until the time budget is used up. */
+export async function drainJobs(budgetMs = serverlessBudgetMs()): Promise<void> {
+  const deadline = Date.now() + budgetMs;
+  while (Date.now() < deadline) {
+    if (!(await tick(deadline))) return;
+  }
+}
+
+export async function tick(deadline?: number): Promise<boolean> {
   if (runner.busy) return false;
   runner.busy = true;
   try {
     const db = await getDb();
     const job = await claimJob(db);
     if (!job) return false;
-    await processJob(db, job.id);
+    await processJob(db, job.id, deadline);
     return true;
   } catch (e) {
     console.error("[jobs] tick error", e);
@@ -326,7 +349,8 @@ async function claimJob(db: DB) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function processJob(db: DB, jobId: string) {
+/** `deadline` (ms timestamp): stop starting new batches after it and put the job back in the queue. */
+export async function processJob(db: DB, jobId: string, deadline?: number) {
   const [job] = await db.select().from(s.aiGenerationJobs).where(eq(s.aiGenerationJobs.id, jobId));
   if (!job) return;
   const m = job.createdBy ? await membershipFor(db, job.createdBy, job.workspaceId) : null;
@@ -471,12 +495,18 @@ export async function processJob(db: DB, jobId: string) {
   // simple concurrency pool
   let idx = 0;
   const workers = Array.from({ length: Math.min(settings.concurrency, queue.length || 1) }, async () => {
-    while (idx < queue.length && !stopReason) {
+    while (idx < queue.length && !stopReason && !(deadline && Date.now() >= deadline)) {
       const b = queue[idx++];
       await runBatch(b);
     }
   });
   await Promise.all(workers);
+
+  // Out of time with batches left (serverless): hand the job back to the queue; the next run continues it.
+  if (!stopReason && idx < queue.length) {
+    await db.update(s.aiGenerationJobs).set({ status: "queued", lockedBy: null, lockedAt: null, errorLog }).where(eq(s.aiGenerationJobs.id, jobId));
+    return;
+  }
 
   const batches = await db.select().from(s.aiJobBatches).where(eq(s.aiJobBatches.jobId, jobId));
   const done = batches.filter((b) => b.status === "completed").length;

@@ -27,11 +27,14 @@ async function create(): Promise<DB> {
   if (url) {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    const pool = new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX ?? 10) });
+    // Serverless functions each hold their own pool, so keep it small there (use the provider's pooled URL).
+    const pool = new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX ?? (process.env.VERCEL ? 3 : 10)), idleTimeoutMillis: process.env.VERCEL ? 10_000 : 30_000 });
     holder.close = () => pool.end();
     holder.kind = "postgres";
     return drizzle(pool, { schema });
   }
+  if (process.env.VERCEL)
+    throw new Error("DATABASE_URL is not set. On Vercel the embedded database cannot be used (the disk is wiped between requests): add a PostgreSQL connection string (Neon, Supabase, Vercel Postgres) as DATABASE_URL in the project's Environment Variables.");
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
   const dir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.PGLITE_DIR || "./data/pglite");

@@ -49,16 +49,39 @@ Use any PostgreSQL 14+ database. A Supabase free-tier project works:
    ```
 4. Optional defence in depth on Supabase: apply `sql/supabase-rls.sql`. It enables RLS on every table with no policies for `anon` / `authenticated`, so the public Supabase API cannot read any data. The application connects with the database owner role, and authorisation is enforced in application code (see ARCHITECTURE.md → Security model).
 
-## 3. Vercel-compatible deployment (web app)
+## 3. Vercel deployment (web app, no separate worker needed)
 
-- Import the repository into Vercel (framework preset: Next.js). The build command is `npm run build`.
-- Set these environment variables: `DATABASE_URL`, `AUTH_SECRET` (32+ random characters), `AUTH_MODE`, `JOB_RUNNER=external`, plus the selected AI provider key. Optionally set the `NEXT_PUBLIC_SUPABASE_*` values for Supabase Auth.
-- **Do not** use PGlite on Vercel. Serverless filesystems are ephemeral, so `DATABASE_URL` is required there.
-- Route handlers only enqueue AI jobs. They never run long AI work inside an HTTP request.
+1. **Create a PostgreSQL database.** Any free Postgres works: Neon (Vercel Marketplace → Neon), Supabase, or Vercel Postgres. Copy the **pooled** connection string (it usually contains `-pooler` or port `6543`) and make sure it ends with `?sslmode=require`.
+2. **Import the GitHub repository into Vercel** (Add New → Project). Framework preset: Next.js. Leave the build command empty. Vercel runs `npm run vercel-build` by itself, which:
+   - applies the database migrations to `DATABASE_URL`;
+   - creates the workspace, the first admin user and the industry presets if they are missing (safe on every deploy);
+   - runs `next build`.
+3. **Set the Environment Variables** (Project → Settings → Environment Variables) before the first deploy:
 
-## 4. Worker deployment
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | the pooled PostgreSQL connection string |
+   | `AUTH_MODE` | `local` (sign-in with email + password). Use `none` only for a private demo: anyone with the link gets full access. |
+   | `AUTH_SECRET` | 32+ random characters, e.g. `openssl rand -base64 48` |
+   | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | the first admin account, created at build time (password: 10+ characters) |
+   | `AI_PROVIDER` + its key | e.g. `AI_PROVIDER=groq` and `GROQ_API_KEY=...` |
+   | `MAX_UPLOAD_MB` / `NEXT_PUBLIC_MAX_UPLOAD_MB` | optional; defaults to 4 on Vercel, because Vercel rejects request bodies over 4.5 MB |
 
-AI jobs need a long-running process:
+4. Deploy. Open `/api/health` to check the database connection, then sign in with the seed admin.
+
+**How AI jobs run on Vercel.** No worker process is needed. On Vercel the job runner switches itself to `serverless` mode:
+- after a job is created, retried or checked, the API route keeps working on queued batches after sending its response (`after()`, up to the route's `maxDuration` of 300 s);
+- each run stops starting new batches after `JOB_TIME_BUDGET_S` seconds (default 200) and puts the job back in the queue;
+- while the AI panel is open it checks the job every few seconds, and each check continues the job from where it stopped. Finished batches are never re-applied;
+- if a run is cut off in the middle of a batch, that batch is retried after the 5-minute stale-lock window.
+
+So long jobs carry on while someone has the page open. To finish jobs with nobody watching, run the worker below as well, with `JOB_RUNNER=external`.
+
+**Do not** use PGlite on Vercel. Its disk is wiped between requests, so the app stops with a clear error if `DATABASE_URL` is missing there.
+
+## 4. Worker deployment (optional)
+
+Not needed on Vercel (see above). For a long-running process that finishes AI jobs without anyone watching:
 
 ```bash
 npm ci
@@ -100,9 +123,9 @@ Host it on any always-on Node host, for example a small VM, a container service,
 
 ## 8. Limitations of free hosting
 
-- Serverless free tiers have short function timeouts. That is why AI work runs in the worker.
+- Serverless free tiers have short function timeouts. That is why AI work on Vercel runs in time-boxed chunks (see section 3), or in the optional worker.
 - Free PostgreSQL tiers have storage, connection and inactivity-pause limits. A 2,000-prompt project with topics stays well within a few MB.
-- Free AI tiers (for example Gemini) have rate limits. Lower the concurrency in Settings; the runner retries 429 responses with backoff.
+- Free AI tiers (for example Groq or Gemini) have rate limits. The runner waits as long as the provider asks before retrying a 429; lower the concurrency in Settings if it happens often.
 - Search grounding (`RESEARCH_PROVIDER=gemini_grounding`) depends on what your Gemini plan supports.
 
 ## 9. Backup and recovery

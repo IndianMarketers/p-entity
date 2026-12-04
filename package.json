@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
   "description": "Indian Marketers - P-Entity Intelligence Engine (entity-based content research up to topic hypotheses)",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "tsx scripts/deploy-db.ts && next build",
+    "db:deploy": "tsx scripts/deploy-db.ts",
     "start": "next start",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",

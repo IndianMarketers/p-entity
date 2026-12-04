@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { pageCtx, plain } from "@/server/page";
 import { aiStatus, usageSummary } from "@/server/services/settings";
-import { listJobs } from "@/server/jobs";
+import { listJobs, runnerMode } from "@/server/jobs";
 import { listClients } from "@/server/services/clients";
 import { providerStatus, type ProviderName } from "@/lib/ai/providers";
 import { dbKind } from "@/db";
@@ -41,7 +41,7 @@ export default async function SettingsPage() {
       members={plain(members)}
       clients={plain(clients.map((c) => ({ id: c.id, name: c.name })))}
       access={plain(access)}
-      system={{ database: dbKind(), authMode: authDisabled() ? "none (no sign-in)" : process.env.AUTH_MODE ?? "local", jobRunner: process.env.JOB_RUNNER ?? "inprocess", research: process.env.RESEARCH_PROVIDER ?? "none" }}
+      system={{ database: dbKind(), authMode: authDisabled() ? "none (no sign-in)" : process.env.AUTH_MODE ?? "local", jobRunner: runnerMode(), research: process.env.RESEARCH_PROVIDER ?? "none" }}
     />
   );
 }

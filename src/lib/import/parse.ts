@@ -7,8 +7,11 @@ import Papa from "papaparse";
 
 export const ALLOWED_UPLOAD_EXT = ["xlsx", "csv", "txt", "md", "markdown", "json"] as const;
 
+/** Upload limit in MB. Vercel functions reject request bodies over 4.5 MB, so the default is 4 there. */
+export const maxUploadMb = () => Number(process.env.MAX_UPLOAD_MB || (process.env.VERCEL ? 4 : 10));
+
 export function maxUploadBytes() {
-  return Number(process.env.MAX_UPLOAD_MB ?? 10) * 1024 * 1024;
+  return maxUploadMb() * 1024 * 1024;
 }
 
 export class UploadError extends Error {}
@@ -21,7 +24,7 @@ export function validateUpload(name: string, size: number, allowed: readonly str
   const ext = fileExtension(name);
   if (!allowed.includes(ext)) throw new UploadError(`Unsupported file type ".${ext}". Allowed: ${allowed.join(", ")}.`);
   if (size <= 0) throw new UploadError("The file is empty.");
-  if (size > maxUploadBytes()) throw new UploadError(`File exceeds the ${process.env.MAX_UPLOAD_MB ?? 10} MB limit.`);
+  if (size > maxUploadBytes()) throw new UploadError(`File exceeds the ${maxUploadMb()} MB limit.`);
 }
 
 export interface ParsedSheet {

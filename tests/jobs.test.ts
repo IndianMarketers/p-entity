@@ -112,6 +112,18 @@ describe("AI batch job runner", () => {
     expect(usage.every((u) => u.cached)).toBe(true);
   });
 
+  it("serverless time budget: an out-of-time run hands the job back to the queue, the next run finishes it", async () => {
+    const r = await jobs.createJob(ctx, { operation: "variable_mapping", clientId: S.clientId, mode: "full" });
+    if (r.needsConfirmation) throw new Error("unexpected");
+    await jobs.processJob(ctx.db as never, r.jobId, Date.now() - 1); // already out of time
+    let { job } = await jobs.getJob(ctx, r.jobId);
+    expect(job.status).toBe("queued");
+    expect(job.lockedAt).toBeNull();
+    await jobs.processJob(ctx.db as never, r.jobId);
+    ({ job } = await jobs.getJob(ctx, r.jobId));
+    expect(job.status).toBe("completed");
+  });
+
   it("cancellation stops a queued job", async () => {
     await pr.importPrompts(ctx, S.projectId, [{ rowNumber: 2, data: { prompt: "What is FSI?" } }], { filename: "p", sheet: "", mapping: {} });
     const r = await jobs.createJob(ctx, { operation: "prompt_mapping", projectId: S.projectId });
