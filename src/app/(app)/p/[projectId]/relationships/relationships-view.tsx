@@ -85,7 +85,7 @@ export function RelationshipsView({ project, client, relationships, entities, co
           <DataTable
             rows={relationships}
             rowId={(r) => r.id}
-            storageKey="relationships"
+            storageKey="relationships-simple"
             onSelectionChange={(ids) => setSelected([...new Set(relationships.filter((r) => ids.includes(r.id)).map((r) => r.primaryEntityId as string))])}
             bulkActions={(ids, clear) => (
               <>
@@ -101,19 +101,49 @@ export function RelationshipsView({ project, client, relationships, entities, co
               </>
             )}
             columns={[
-              { key: "code", header: "ID", value: (r) => r.code, width: 60 },
-              { key: "primary", header: "Primary entity", value: (r) => r.primary?.name, cell: (r) => <span className="font-medium">{r.primary?.code} {r.primary?.name}</span> },
-              { key: "family", header: "Family", value: (r) => r.primary?.family, filter: true, hidden: true },
-              { key: "weight", header: "Primary weight", value: (r) => r.primaryWeight ?? -1, cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : `${r.primaryWeight}%`) },
-              { key: "supporting", header: "Supporting entities", value: (r) => r.supporting.map((s: any) => s.name).join("; "), width: 200, cell: (r) => r.supporting.map((s: any) => `${s.code} ${s.name}`).join("; ") },
-              { key: "attr", header: "Attribute", value: (r) => r.attribute, cell: (r) => <EditableText value={r.attribute} onSave={(v) => run("relationships.update", { projectId: pid, id: r.id, patch: { attribute: v } }, { success: "Saved" })} /> },
+              // Main view: one readable "Main entity + combined with" cell, the question it answers, and the status.
+              {
+                key: "rel",
+                header: "Relationship",
+                value: (r) => `${r.primary?.name ?? ""} ${r.supporting.map((s: any) => s.name).join(" ")}`,
+                width: 300,
+                cell: (r) => (
+                  <div className="max-w-[380px] py-0.5 leading-snug">
+                    <span className="font-semibold text-slate-900 dark:text-white">{r.primary?.name}</span>
+                    {r.supporting.length > 0 && (
+                      <>
+                        <span className="px-1.5 text-slate-400">+</span>
+                        <span className="text-slate-700 dark:text-slate-300">{r.supporting.map((s: any) => s.name).join(", ")}</span>
+                      </>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: "desc",
+                header: "Question it answers",
+                value: (r) => r.description,
+                width: 260,
+                cell: (r) => (
+                  <div className="max-w-[340px]">
+                    <EditableText multiline value={r.description} onSave={(v) => run("relationships.update", { projectId: pid, id: r.id, patch: { description: v } }, { success: "Saved" })} />
+                  </div>
+                ),
+              },
+              { key: "attr", header: "Angle", value: (r) => r.attribute, width: 120, cell: (r) => <EditableText value={r.attribute} onSave={(v) => run("relationships.update", { projectId: pid, id: r.id, patch: { attribute: v } }, { success: "Saved" })} /> },
               {
                 key: "type",
-                header: "Type",
-                value: (r) => r.relationshipType,
+                header: "Link",
+                value: (r) => humanize(r.relationshipType),
                 filter: true,
                 cell: (r) => (
-                  <Select aria-label="Relationship type" className="h-7 w-auto text-xs" value={r.relationshipType} onChange={(e) => run("relationships.update", { projectId: pid, id: r.id, patch: { relationshipType: e.target.value } }, { success: "Saved" })}>
+                  <Select
+                    aria-label="How the entities are linked"
+                    title="How the main entity is linked to the others"
+                    className="h-7 w-auto border-transparent bg-transparent pl-1 text-xs text-slate-600 hover:border-slate-300 dark:bg-transparent dark:text-slate-300"
+                    value={r.relationshipType}
+                    onChange={(e) => run("relationships.update", { projectId: pid, id: r.id, patch: { relationshipType: e.target.value } }, { success: "Saved" })}
+                  >
                     {RELATIONSHIP_TYPES.map((t) => (
                       <option key={t} value={t}>
                         {humanize(t)}
@@ -122,11 +152,19 @@ export function RelationshipsView({ project, client, relationships, entities, co
                   </Select>
                 ),
               },
-              { key: "desc", header: "Description", value: (r) => r.description, width: 240, cell: (r) => <EditableText multiline value={r.description} onSave={(v) => run("relationships.update", { projectId: pid, id: r.id, patch: { description: v } }, { success: "Saved" })} /> },
-              { key: "ctx", header: "Context instances", value: (r) => r.contexts.map((c: any) => c.name).join("; ") },
-              { key: "prompts", header: "Exact prompts", value: (r) => r.prompts.map((p: any) => p.text).join(" | "), hidden: true, cell: (r) => <div className="max-w-[260px] space-y-0.5 text-xs">{r.prompts.map((p: any) => <div key={p.id}><b>{p.code}</b> {p.text}</div>)}</div> },
-              { key: "source", header: "Source", value: (r) => r.source, filter: true, cell: (r) => <span className="text-xs">{humanize(r.source)}</span> },
-              { key: "status", header: "Review", value: (r) => r.reviewStatus, filter: true, cell: (r) => <Badge status={r.reviewStatus} /> },
+              {
+                key: "weight",
+                header: "Score",
+                value: (r) => r.primaryWeight ?? -1,
+                cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : <span className="text-slate-600 tabular-nums dark:text-slate-300" title="Score of the main entity (from Score entities)">{r.primaryWeight}%</span>),
+              },
+              { key: "status", header: "Status", value: (r) => r.reviewStatus, filter: true, cell: (r) => <Badge status={r.reviewStatus} /> },
+              // Extra detail - off by default, switch on with "Columns".
+              { key: "code", header: "ID", value: (r) => r.code, width: 60, hidden: true },
+              { key: "family", header: "Family", value: (r) => r.primary?.family, filter: true, hidden: true },
+              { key: "ctx", header: "Local places", value: (r) => r.contexts.map((c: any) => c.name).join("; "), hidden: true },
+              { key: "prompts", header: "Linked prompts", value: (r) => r.prompts.map((p: any) => p.text).join(" | "), hidden: true, cell: (r) => <div className="max-w-[260px] space-y-0.5 text-xs">{r.prompts.map((p: any) => <div key={p.id}><b>{p.code}</b> {p.text}</div>)}</div> },
+              { key: "source", header: "Source", value: (r) => r.source, filter: true, hidden: true, cell: (r) => <span className="text-xs">{humanize(r.source)}</span> },
             ]}
           />
         ) : (
