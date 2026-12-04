@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useState } from "react";
 import { History, Pencil } from "lucide-react";
 import { Badge, Button, Dialog, Field, Input, Notice, Select, Textarea, humanize } from "./ui";
@@ -56,7 +56,7 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
     { key: "anchor", header: "Anchor concept", value: (r) => r.anchorConcept, hidden: true },
     { key: "relsrc", header: "Relationship source", value: (r) => r.relationshipSource, hidden: true },
     { key: "refs", header: "Source references", value: (r) => [r.relationshipCode, ...r.lineageCodes].filter(Boolean).join(", "), hidden: true },
-    { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` â†’ ${r.mergedIntoCode}` : ""}</Badge> },
+    { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` → ${r.mergedIntoCode}` : ""}</Badge> },
     {
       key: "review",
       header: "Review status",

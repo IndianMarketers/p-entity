@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import { getDb } from "@/db";
-import { sessions, users, workspaces } from "@/db/schema";
+import { sessions, users, workspaces, workspaceMembers } from "@/db/schema";
 import { hashSessionToken, verifyPassword } from "@/lib/auth/password";
 import { randomToken } from "@/lib/hash";
 import { membershipFor, type Ctx, type Role } from "./access";
@@ -45,7 +45,36 @@ export interface SessionUser {
   role: Role;
 }
 
+/**
+ * AUTH_MODE=none: no sign-in screen. Everyone using the app acts as the workspace owner.
+ * Default when AUTH_MODE is not set, except in production builds (which keep "local" unless told otherwise).
+ */
+export function authDisabled() {
+  const mode = process.env.AUTH_MODE ?? (process.env.NODE_ENV === "production" ? "local" : "none");
+  return mode === "none";
+}
+
+/** The workspace owner (or first admin) - the user everyone acts as when sign-in is switched off. */
+async function defaultUser(): Promise<SessionUser | null> {
+  const db = await getDb();
+  const rows = await db
+    .select({ id: users.id, email: users.email, name: users.name, active: users.isActive, workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(inArray(workspaceMembers.role, ["owner", "admin"]));
+  const u = rows.filter((r) => r.active).sort((a, b) => (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1))[0];
+  if (!u) return null;
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, u.workspaceId)).limit(1);
+  return { id: u.id, email: u.email, name: u.name, workspaceId: u.workspaceId, workspaceName: ws?.name ?? "", role: u.role as Role };
+}
+
 export async function getSessionUser(): Promise<SessionUser | null> {
+  const fromCookie = await sessionFromCookie();
+  if (fromCookie) return fromCookie;
+  return authDisabled() ? defaultUser() : null;
+}
+
+async function sessionFromCookie(): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;

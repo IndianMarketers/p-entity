@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { loadProject } from "@/server/access";
 import { projectStages } from "@/server/services/dashboard";
 import { STEPS, combineStatus, type StepStatus } from "@/lib/steps";
+import { authDisabled } from "@/server/session";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await pageCtx();
@@ -32,7 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   return (
     <AppShell
-      user={{ name: ctx.user.name || ctx.user.email, email: ctx.user.email, role: ctx.user.role, workspace: ctx.user.workspaceName }}
+      user={{ name: ctx.user.name || ctx.user.email, email: ctx.user.email, role: ctx.user.role, workspace: ctx.user.workspaceName, canSignOut: !authDisabled() }}
       clients={clients.map((c) => ({ id: c.id, name: c.name, projects: c.projects.map((p) => ({ id: p.id, name: p.name })) }))}
       active={active}
       stepStatus={stepStatus}

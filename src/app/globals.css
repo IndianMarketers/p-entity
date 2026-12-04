@@ -3,21 +3,48 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  /* Brand: calm indigo */
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-300: #a5b4fc;
-  --color-brand-400: #818cf8;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-800: #3730a3;
-  --color-brand-900: #312e81;
-  --color-accent-500: #f59e0b;
-  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
-  --shadow-pop: 0 12px 32px -8px rgb(16 24 40 / 0.18), 0 4px 8px -4px rgb(16 24 40 / 0.08);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  /* Headings: a book serif already on the machine - no web font download */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+
+  /* Brand: ink blue - one quiet accent, used sparingly */
+  --color-brand-50: #f2f4f8;
+  --color-brand-100: #e1e6ef;
+  --color-brand-200: #c3cddd;
+  --color-brand-300: #98a9c4;
+  --color-brand-400: #6b82a6;
+  --color-brand-500: #4a6289;
+  --color-brand-600: #364c70;
+  --color-brand-700: #2b3d5c;
+  --color-brand-800: #23324b;
+  --color-brand-900: #1c283c;
+  --color-brand-950: #121a28;
+  --color-accent-500: #b7791f;
+
+  /* Warm paper neutrals instead of cool blue-grey */
+  --color-slate-50: #faf9f7;
+  --color-slate-100: #f3f1ed;
+  --color-slate-200: #e6e2db;
+  --color-slate-300: #d3cdc3;
+  --color-slate-400: #a39c90;
+  --color-slate-500: #776f64;
+  --color-slate-600: #5a534a;
+  --color-slate-700: #433d36;
+  --color-slate-800: #2b2723;
+  --color-slate-900: #1d1a17;
+  --color-slate-950: #12100e;
+
+  /* Smaller corners, almost no shadow */
+  --radius-md: 0.3rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --shadow-sm: 0 1px 0 rgb(29 26 23 / 0.04);
+  --shadow-md: 0 2px 6px -2px rgb(29 26 23 / 0.12);
+  --shadow-lg: 0 6px 16px -6px rgb(29 26 23 / 0.18);
+  --shadow-2xl: 0 18px 40px -12px rgb(29 26 23 / 0.28);
+  --shadow-card: none;
+  --shadow-pop: 0 8px 24px -10px rgb(29 26 23 / 0.25), 0 0 0 1px rgb(29 26 23 / 0.04);
 }
 
 :root {
@@ -29,8 +56,17 @@
 
 html,
 body {
-  @apply bg-[#f5f6fa] text-slate-900 antialiased dark:bg-[#0b0e17] dark:text-slate-100;
-  font-feature-settings: "cv11", "ss01";
+  @apply bg-[#f7f5f1] text-slate-900 antialiased dark:bg-[#141210] dark:text-slate-100;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: var(--color-brand-200);
+  color: var(--color-slate-900);
 }
 
 /* Focus visibility for keyboard users */
@@ -55,15 +91,13 @@ dialog::backdrop {
 @keyframes pe-fade-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 .pe-fade-in {
-  animation: pe-fade-in 0.18s ease-out;
+  animation: pe-fade-in 0.12s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .pe-fade-in {

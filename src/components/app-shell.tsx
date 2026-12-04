@@ -18,8 +18,6 @@ import {
   ChevronsUpDown,
   ChevronRight,
   Search,
-  Sparkles,
-  CircleAlert,
   X,
   CornerDownLeft,
 } from "lucide-react";
@@ -44,7 +42,7 @@ const AppCtx = createContext<ShellCtx>({ ai: { configured: false, provider: "non
 export const useApp = () => useContext(AppCtx);
 
 type ClientList = Array<{ id: string; name: string; projects: Array<{ id: string; name: string }> }>;
-type IconT = React.ComponentType<{ className?: string }>;
+type IconT = React.ComponentType<{ className?: string; strokeWidth?: number }>;
 
 const TOP_NAV: Array<{ href: string; label: string; icon: IconT }> = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
@@ -78,7 +76,7 @@ export function AppShell({
   stepStatus,
 }: {
   children: React.ReactNode;
-  user: { name: string; email: string; role: string; workspace: string };
+  user: { name: string; email: string; role: string; workspace: string; canSignOut?: boolean };
   clients: ClientList;
   active: ShellCtx["active"];
   ai: AiInfo;
@@ -146,11 +144,11 @@ export function AppShell({
     return (
       <div className="flex h-full flex-col">
         {/* Brand */}
-        <div className={cn("flex h-16 shrink-0 items-center gap-2.5 px-4", mini && "justify-center px-0")}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-[13px] font-bold text-white shadow-md shadow-brand-600/30">PE</div>
+        <div className={cn("flex h-14 shrink-0 items-center gap-2.5 px-4", mini && "justify-center px-0")}>
+          <div className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded bg-slate-900 text-[13px] font-semibold text-[#f7f5f1] dark:bg-slate-100 dark:text-slate-900">P</div>
           {!mini && (
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-[14px] font-semibold text-slate-900 dark:text-white">P-Entity</div>
+              <div className="font-display truncate text-[16px] font-semibold text-slate-900 dark:text-white">P-Entity</div>
               <div className="truncate text-[11px] text-slate-500">Indian Marketers</div>
             </div>
           )}
@@ -170,13 +168,13 @@ export function AppShell({
 
           {/* Project picker */}
           <div className="mt-5">
-            {!mini && <div className="mb-1.5 px-2 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">Current project</div>}
+            {!mini && <div className="mb-1.5 px-2 text-[11px] text-slate-500">Current project</div>}
             <ProjectPicker clients={clients} active={active} mini={mini} onPick={(id) => openProject(id)} doneCount={doneCount} />
           </div>
 
           {/* Steps as a connected checklist */}
           <div className="mt-4">
-            {!mini && <div className="mb-1.5 px-2 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">Project steps</div>}
+            {!mini && <div className="mb-1.5 px-2 text-[11px] text-slate-500">Steps</div>}
             <ol className="relative">
               {STEPS.map((step, i) => {
                 const st: StepStatus = active ? stepStatus[step.key] ?? "todo" : "todo";
@@ -184,16 +182,15 @@ export function AppShell({
                 const href = active ? stepHref(step, active.projectId, active.clientId) : "/projects";
                 return (
                   <li key={step.key} className="relative">
-                    {!mini && i < STEPS.length - 1 && <span aria-hidden className={cn("absolute top-7 left-[19px] h-[calc(100%-14px)] w-px", st === "done" ? "bg-emerald-300 dark:bg-emerald-800" : "bg-slate-200 dark:bg-slate-800")} />}
                     <Link
                       href={href}
                       onClick={() => setMobileOpen(false)}
                       title={mini ? `${i + 1}. ${step.label} - ${STATUS_TEXT[st]}` : !active ? "Pick a project first" : STATUS_TEXT[st]}
                       aria-current={isCurrent ? "page" : undefined}
                       className={cn(
-                        "group relative flex items-center gap-2.5 rounded-lg px-2 py-[7px] text-[13px] transition-colors",
+                        "group relative flex items-center gap-2.5 rounded px-2 py-[6px] text-[13px] transition-colors",
                         mini && "justify-center",
-                        isCurrent ? "bg-brand-50 font-semibold text-brand-800 dark:bg-brand-900/40 dark:text-brand-100" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100",
+                        isCurrent ? "bg-slate-200/70 font-medium text-slate-900 dark:bg-slate-800 dark:text-white" : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100",
                         !active && "opacity-50",
                       )}
                     >
@@ -201,7 +198,7 @@ export function AppShell({
                       {!mini && (
                         <span className="min-w-0 flex-1 truncate">
                           {step.label}
-                          {step.optional && <span className="ml-1 text-[10px] font-normal text-slate-400">optional</span>}
+                          {step.optional && <span className="ml-1 text-[11px] font-normal text-slate-400 italic">optional</span>}
                         </span>
                       )}
                     </Link>
@@ -211,7 +208,7 @@ export function AppShell({
             </ol>
           </div>
 
-          <div className="mt-5 space-y-0.5 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+          <div className="mt-5 space-y-0.5 border-t border-slate-200 pt-3 dark:border-slate-800">
             {BOTTOM_NAV.map((item) => (
               <NavLink key={item.href} item={item} mini={mini} active={pathname === item.href || pathname.startsWith(item.href + "/")} onClick={() => setMobileOpen(false)} />
             ))}
@@ -228,7 +225,7 @@ export function AppShell({
                 /* ignore */
               }
             }}
-            className={cn("flex h-11 shrink-0 items-center gap-2 border-t border-slate-200/70 px-5 text-xs text-slate-500 hover:text-slate-800 dark:border-slate-800 dark:hover:text-slate-200", mini && "justify-center px-0")}
+            className={cn("flex h-10 shrink-0 items-center gap-2 border-t border-slate-200 px-5 text-xs text-slate-500 hover:text-slate-800 dark:border-slate-800 dark:hover:text-slate-200", mini && "justify-center px-0")}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
@@ -242,18 +239,18 @@ export function AppShell({
   return (
     <AppCtx.Provider value={{ ai, role: user.role, active, stepStatus }}>
       <div className="flex min-h-screen">
-        <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r border-slate-200/80 bg-white/80 backdrop-blur transition-[width] duration-200 md:block dark:border-slate-800 dark:bg-slate-950/60", collapsed ? "w-[68px]" : "w-64")}>
+        <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r border-slate-200 bg-[#efece6] transition-[width] duration-150 md:block dark:border-slate-800 dark:bg-[#1a1714]", collapsed ? "w-[60px]" : "w-60")}>
           {sidebar(false)}
         </aside>
         {mobileOpen && (
           <div className="fixed inset-0 z-50 md:hidden">
-            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
-            <aside className="pe-fade-in absolute top-0 left-0 h-full w-72 bg-white shadow-pop dark:bg-slate-950">{sidebar(true)}</aside>
+            <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+            <aside className="pe-fade-in absolute top-0 left-0 h-full w-72 bg-[#efece6] shadow-pop dark:bg-[#1a1714]">{sidebar(true)}</aside>
           </div>
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-slate-200/70 bg-[#f5f6fa]/80 px-4 backdrop-blur-md md:px-6 dark:border-slate-800 dark:bg-[#0b0e17]/80">
+          <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-slate-200 bg-[#f7f5f1] px-4 md:px-8 dark:border-slate-800 dark:bg-[#141210]">
             <button className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-200/60 md:hidden dark:text-slate-300" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>
               <Menu className="h-5 w-5" />
             </button>
@@ -261,7 +258,7 @@ export function AppShell({
             <div className="ml-auto flex items-center gap-2">
               <button
                 onClick={() => setPaletteOpen(true)}
-                className="hidden h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-500 shadow-sm hover:border-slate-300 hover:text-slate-700 sm:flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                className="hidden h-8 items-center gap-2 rounded-md border border-slate-300 bg-white px-2.5 text-[13px] text-slate-500 hover:text-slate-800 sm:flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                 aria-label="Quick search (Ctrl+K)"
               >
                 <Search className="h-4 w-4" />
@@ -273,22 +270,19 @@ export function AppShell({
               </button>
               <Link
                 href="/settings"
-                className={cn(
-                  "hidden h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium sm:flex",
-                  ai.configured ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 ring-inset dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200 ring-inset dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-900",
-                )}
+                className="hidden h-8 items-center gap-2 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-200/60 sm:flex dark:text-slate-300 dark:hover:bg-slate-800"
                 title={ai.configured ? `AI provider: ${ai.provider} (${ai.model})` : "No AI API key set. AI steps work by copy & paste into ChatGPT / Claude / Gemini."}
               >
-                {ai.configured ? <Sparkles className="h-3.5 w-3.5" /> : <CircleAlert className="h-3.5 w-3.5" />}
-                {ai.configured ? `AI ready · ${ai.provider}` : "AI: copy & paste"}
+                <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", ai.configured ? "bg-emerald-600" : "bg-amber-500")} />
+                {ai.configured ? `AI: ${ai.provider}` : "AI: copy & paste"}
               </Link>
-              <button onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} className="rounded-lg p-2 text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+              <button onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} className="rounded-md p-2 text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
                 {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
               <UserMenu user={user} />
             </div>
           </header>
-          <main className="pe-fade-in mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 md:px-8">{children}</main>
+          <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-7 md:px-10">{children}</main>
         </div>
       </div>
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} clients={clients} active={active} onOpenProject={(id) => openProject(id, false)} />}
@@ -305,25 +299,31 @@ function NavLink({ item, mini, active, onClick }: { item: { href: string; label:
       title={mini ? item.label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+        "flex items-center gap-2.5 rounded px-2 py-1.5 text-[13px] transition-colors",
         mini && "justify-center",
-        active ? "bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100",
+        active ? "bg-slate-200/70 font-medium text-slate-900 dark:bg-slate-800 dark:text-white" : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100",
       )}
     >
-      <Icon className="h-4 w-4 shrink-0" />
+      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
       {!mini && <span className="truncate">{item.label}</span>}
     </Link>
   );
 }
 
 function StepBullet({ n, status, current }: { n: number; status: StepStatus; current: boolean }) {
-  const base = "relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ring-2 transition-colors";
-  if (status === "done") return <span className={cn(base, "bg-emerald-500 text-white ring-emerald-100 dark:ring-emerald-950")}><Check className="h-3.5 w-3.5" /></span>;
-  if (status === "attention") return <span className={cn(base, "bg-amber-400 text-white ring-amber-100 dark:ring-amber-950")}>!</span>;
-  if (status === "failed") return <span className={cn(base, "bg-rose-500 text-white ring-rose-100 dark:ring-rose-950")}>×</span>;
-  if (status === "skipped") return <span className={cn(base, "bg-slate-100 text-slate-400 ring-white dark:bg-slate-800 dark:ring-slate-950")}>–</span>;
-  if (status === "progress") return <span className={cn(base, "bg-sky-500 text-white ring-sky-100 dark:ring-sky-950")}>{n}</span>;
-  return <span className={cn(base, current ? "bg-brand-600 text-white ring-brand-100 dark:ring-brand-950" : "bg-white text-slate-500 ring-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700")}>{n}</span>;
+  // Plain step numbers; status is a small mark beside them, not a coloured badge.
+  const mark =
+    status === "done" ? <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" strokeWidth={2.5} /> :
+    status === "attention" ? <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> :
+    status === "failed" ? <span className="h-1.5 w-1.5 rounded-full bg-red-600" /> :
+    status === "progress" ? <span className="h-1.5 w-1.5 rounded-full bg-brand-500" /> :
+    status === "skipped" ? <span className="text-[11px] text-slate-400">–</span> : null;
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      <span className={cn("w-4 text-right text-[12px] tabular-nums", current ? "font-semibold text-slate-900 dark:text-white" : "text-slate-400")}>{n}</span>
+      <span className="flex w-3.5 items-center justify-center">{mark}</span>
+    </span>
+  );
 }
 
 function ProjectPicker({ clients, active, mini, onPick, doneCount }: { clients: ClientList; active: ShellCtx["active"]; mini: boolean; onPick: (id: string) => void; doneCount: number }) {
@@ -353,34 +353,33 @@ function ProjectPicker({ clients, active, mini, onPick, doneCount }: { clients: 
         aria-expanded={open}
         title={mini ? (active ? `${active.clientName} / ${active.projectName}` : "Pick a project") : undefined}
         className={cn(
-          "w-full rounded-xl border text-left transition-colors",
-          active ? "border-slate-200 bg-white shadow-sm hover:border-brand-300 dark:border-slate-700 dark:bg-slate-900" : "border-dashed border-brand-300 bg-brand-50/60 hover:bg-brand-50 dark:border-brand-800 dark:bg-brand-950/30",
-          mini ? "flex h-10 items-center justify-center" : "p-2.5",
+          "w-full rounded-md border text-left transition-colors",
+          active ? "border-slate-300 bg-[#f7f5f1] hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900" : "border-dashed border-slate-400 hover:bg-[#f7f5f1] dark:border-slate-600",
+          mini ? "flex h-10 items-center justify-center" : "px-2.5 py-2",
         )}
       >
         {mini ? (
-          <FolderKanban className="h-4 w-4 text-brand-600" />
+          <FolderKanban className="h-4 w-4 text-slate-600" strokeWidth={1.75} />
         ) : active ? (
           <>
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-[11px] font-bold text-brand-700 dark:bg-brand-900/60 dark:text-brand-200">{initials(active.clientName)}</div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[11px] text-slate-500">{active.clientName}</div>
                 <div className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">{active.projectName}</div>
               </div>
-              <ChevronsUpDown className="h-4 w-4 shrink-0 text-slate-400" />
+              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             </div>
-            <div className="mt-2.5 flex items-center gap-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                <div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+            <div className="mt-2 flex items-center gap-2">
+              <div className="h-[3px] flex-1 overflow-hidden bg-slate-200 dark:bg-slate-800">
+                <div className="h-full bg-emerald-700 transition-all dark:bg-emerald-500" style={{ width: `${pct}%` }} />
               </div>
-              <span className="text-[10.5px] font-medium text-slate-500 tabular-nums">
-                {doneCount}/{STEPS.length}
+              <span className="text-[11px] text-slate-500 tabular-nums">
+                {doneCount} of {STEPS.length}
               </span>
             </div>
           </>
         ) : (
-          <div className="flex items-center gap-2 text-[13px] font-medium text-brand-700 dark:text-brand-200">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-slate-700 dark:text-slate-200">
             <FolderKanban className="h-4 w-4" /> Pick a project to start
             <ChevronsUpDown className="ml-auto h-4 w-4 opacity-60" />
           </div>
@@ -403,7 +402,7 @@ function ProjectPicker({ clients, active, mini, onPick, doneCount }: { clients: 
             )}
             {filtered.map((c) => (
               <div key={c.id} className="py-1">
-                <div className="px-2.5 py-1 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">{c.name}</div>
+                <div className="px-2.5 py-1 text-[11px] text-slate-500">{c.name}</div>
                 {c.projects.map((p) => (
                   <button
                     key={p.id}
@@ -454,7 +453,7 @@ function Breadcrumbs({ active, step, pathname }: { active: ShellCtx["active"]; s
   );
 }
 
-function UserMenu({ user }: { user: { name: string; email: string; role: string; workspace: string } }) {
+function UserMenu({ user }: { user: { name: string; email: string; role: string; workspace: string; canSignOut?: boolean } }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -465,7 +464,7 @@ function UserMenu({ user }: { user: { name: string; email: string; role: string;
   }, [open]);
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen(!open)} aria-label="Account menu" aria-expanded={open} className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-xs font-semibold text-white ring-2 ring-white hover:opacity-90 dark:ring-slate-800">
+      <button onClick={() => setOpen(!open)} aria-label="Account menu" aria-expanded={open} className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-200/60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
         {initials(user.name)}
       </button>
       {open && (
@@ -481,15 +480,17 @@ function UserMenu({ user }: { user: { name: string; email: string; role: string;
           <Link href="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] hover:bg-slate-100 dark:hover:bg-slate-800">
             <Settings className="h-4 w-4 text-slate-400" /> Settings & team
           </Link>
-          <button
-            onClick={async () => {
-              await fetch("/api/auth/logout", { method: "POST" });
-              window.location.href = "/login";
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-          >
-            <LogOut className="h-4 w-4" /> Sign out
-          </button>
+          {user.canSignOut && (
+            <button
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                window.location.href = "/login";
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+            >
+              <LogOut className="h-4 w-4" /> Sign out
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -539,7 +540,7 @@ function CommandPalette({ onClose, clients, active, onOpenProject }: { onClose: 
   useEffect(() => setIdx(0), [q]);
   const groups = [...new Set(filtered.map((f) => f.group))];
   return (
-    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-900/40 px-4 pt-[12vh] backdrop-blur-sm" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-900/40 px-4 pt-[12vh]" onMouseDown={onClose}>
       <div
         className="pe-fade-in w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-pop dark:border-slate-700 dark:bg-slate-900"
         onMouseDown={(e) => e.stopPropagation()}
@@ -573,7 +574,7 @@ function CommandPalette({ onClose, clients, active, onOpenProject }: { onClose: 
           {filtered.length === 0 && <div className="py-8 text-center text-sm text-slate-500">Nothing found.</div>}
           {groups.map((g) => (
             <div key={g} className="mb-1">
-              <div className="px-2.5 py-1.5 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">{g}</div>
+              <div className="px-2.5 py-1.5 text-[11px] text-slate-500">{g}</div>
               {filtered
                 .filter((f) => f.group === g)
                 .map((f) => {

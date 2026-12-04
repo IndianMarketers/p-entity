@@ -5,6 +5,7 @@ import { listJobs } from "@/server/jobs";
 import { listClients } from "@/server/services/clients";
 import { providerStatus, type ProviderName } from "@/lib/ai/providers";
 import { dbKind } from "@/db";
+import { authDisabled } from "@/server/session";
 import * as s from "@/db/schema";
 import { SettingsView } from "./settings-view";
 
@@ -40,7 +41,7 @@ export default async function SettingsPage() {
       members={plain(members)}
       clients={plain(clients.map((c) => ({ id: c.id, name: c.name })))}
       access={plain(access)}
-      system={{ database: dbKind(), authMode: process.env.AUTH_MODE ?? "local", jobRunner: process.env.JOB_RUNNER ?? "inprocess", research: process.env.RESEARCH_PROVIDER ?? "none" }}
+      system={{ database: dbKind(), authMode: authDisabled() ? "none (no sign-in)" : process.env.AUTH_MODE ?? "local", jobRunner: process.env.JOB_RUNNER ?? "inprocess", research: process.env.RESEARCH_PROVIDER ?? "none" }}
     />
   );
 }
