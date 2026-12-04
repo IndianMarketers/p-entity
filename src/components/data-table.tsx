@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3, Search, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { Checkbox, cn, Input, Select, Button, EmptyState } from "./ui";
 
@@ -164,7 +164,7 @@ export function DataTable<T>({
           ))}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {toolbar}
-          <details className="relative">
+          <ColumnsMenu>
             <summary className="flex h-7 cursor-pointer list-none items-center gap-1 rounded-md border border-slate-200 px-2 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
               <Columns3 className="h-3.5 w-3.5" /> Columns
             </summary>
@@ -176,7 +176,7 @@ export function DataTable<T>({
                 </label>
               ))}
             </div>
-          </details>
+          </ColumnsMenu>
         </div>
       </div>
       {bulkActions && selIds.length > 0 && (
@@ -350,5 +350,28 @@ export function EditableText({ value, onSave, multiline, placeholder, disabled }
       }}
       className="w-full min-w-[140px] rounded border border-brand-500 bg-white px-1 py-0.5 text-[13px] dark:bg-slate-900"
     />
+  );
+}
+
+/** Dropdown for showing/hiding columns: closes on Escape or a click outside it. */
+function ColumnsMenu({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const el = ref.current;
+      if (!el?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node)) el.open = false;
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("mousedown", close);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("mousedown", close);
+    };
+  }, []);
+  return (
+    <details ref={ref} className="relative">
+      {children}
+    </details>
   );
 }

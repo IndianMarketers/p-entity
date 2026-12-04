@@ -9,36 +9,74 @@ import { DESTINATIONS, INTENTS, DEPTHS, PLACEMENTS } from "@/lib/ai/operations";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type TopicRow = any;
 
+/** Search intent in everyday words. */
+const INTENT_LABELS: Record<string, string> = {
+  informational: "Learning",
+  commercial_investigation: "Comparing options",
+  transactional: "Ready to buy",
+  navigational: "Looking for a brand",
+  mixed: "Mixed",
+  requires_review: "Not sure yet",
+};
+const intentLabel = (v: string) => INTENT_LABELS[v] ?? humanize(v);
+
 export function TopicTable({ topics, projectId, prompts, stages, genres, onSelect, storageKey = "topics", compact }: { topics: TopicRow[]; projectId: string; prompts: Array<{ id: string; code: string; text: string }>; stages: string[]; genres: string[]; onSelect?: (ids: string[]) => void; storageKey?: string; compact?: boolean }) {
   const { run } = useAction();
   const [edit, setEdit] = useState<TopicRow | null>(null);
   const [hist, setHist] = useState<{ t: TopicRow; rows: any[] } | null>(null);
   const columns: Column<TopicRow>[] = [
-    { key: "code", header: "Topic ID", value: (r) => r.code, width: 64 },
+    // Shown by default: just the topic, what it is about, why people search it, and its status.
+    {
+      key: "narrow",
+      header: "Topic",
+      value: (r) => r.narrowTopic,
+      width: 380,
+      cell: (r) => (
+        <div>
+          <div className="font-medium text-slate-900 dark:text-slate-100">{r.narrowTopic}</div>
+          <div className="mt-0.5 text-xs text-slate-400">{r.code}</div>
+        </div>
+      ),
+    },
+    { key: "primary", header: "About", value: (r) => r.primary?.name ?? "", filter: true, width: 140 },
+    { key: "intent", header: "Searcher is", value: (r) => intentLabel(r.searchIntent), filter: true, width: 110, cell: (r) => <span className="text-xs">{intentLabel(r.searchIntent)}</span> },
+    {
+      key: "review",
+      header: "Status",
+      value: (r) => r.reviewStatus,
+      filter: true,
+      width: 110,
+      cell: (r) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <Badge status={r.reviewStatus} />
+          {r.mergedIntoCode && <span className="text-xs text-slate-400">merged into {r.mergedIntoCode}</span>}
+          {r.isOutdated && <Badge status="outdated" />}
+        </div>
+      ),
+    },
+    // Everything else stays available from the Columns menu, hidden by default.
+    { key: "code", header: "Topic ID", value: (r) => r.code, hidden: true },
     { key: "client", header: "Client", value: (r) => r.client, hidden: true },
     { key: "project", header: "Project", value: (r) => r.project, hidden: true },
     { key: "context", header: "Context", value: (r) => r.contextLabel, hidden: true, filter: true },
-    { key: "type", header: "Topic type", value: (r) => (r.topicType === "generic" ? "Generic" : "Context-specific"), filter: true },
+    { key: "type", header: "Topic type", value: (r) => (r.topicType === "generic" ? "Generic" : "Context-specific"), filter: true, hidden: true },
     { key: "family", header: "Entity family", value: (r) => r.primary?.family ?? "", filter: true, hidden: true },
-    { key: "primary", header: "Primary entity", value: (r) => r.primary?.name ?? "", filter: true, cell: (r) => <span className="font-medium">{r.primary?.name}</span> },
     { key: "pid", header: "Primary entity ID", value: (r) => r.primary?.code ?? "", hidden: true },
-    { key: "weight", header: "Primary weight %", value: (r) => r.primaryWeight ?? -1, cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : <span className="tabular-nums">{r.primaryWeight}%</span>) },
+    { key: "weight", header: "Importance", value: (r) => r.primaryWeight ?? -1, hidden: true, cell: (r) => (r.primaryWeight === null ? <span className="text-slate-400">-</span> : <span className="tabular-nums">{r.primaryWeight}%</span>) },
     { key: "supporting", header: "Supporting entities", value: (r) => r.supporting.map((s: any) => s.name).join("; "), width: 170, hidden: true, cell: (r) => <span className="text-xs">{r.supporting.map((s: any) => s.name).join("; ")}</span> },
     { key: "count", header: "Entity count", value: (r) => r.entityCount, hidden: true },
-    { key: "attr", header: "Attribute / relationship", value: (r) => r.attribute, hidden: compact },
+    { key: "attr", header: "Angle", value: (r) => r.attribute, hidden: true },
     { key: "instances", header: "Named context instances", value: (r) => r.contexts.map((c: any) => c.name).join("; "), hidden: true },
-    { key: "genre", header: "Content genre", value: (r) => r.contentGenre, filter: true, hidden: compact },
+    { key: "genre", header: "Content genre", value: (r) => r.contentGenre, filter: true, hidden: true },
     { key: "broad", header: "Broad topic", value: (r) => r.broadTopic, width: 140, hidden: true },
-    { key: "medium", header: "Medium topic", value: (r) => r.mediumTopic, width: 170 },
-    { key: "narrow", header: "Narrow topic", value: (r) => r.narrowTopic, width: 260, cell: (r) => <span className="font-medium">{r.narrowTopic}</span> },
+    { key: "medium", header: "Medium topic", value: (r) => r.mediumTopic, width: 170, hidden: true },
     { key: "depth", header: "Topic depth", value: (r) => r.topicDepth, filter: true, hidden: true },
-    { key: "intent", header: "Preliminary intent", value: (r) => r.searchIntent, filter: true, cell: (r) => <span className="text-xs">{humanize(r.searchIntent)}</span> },
-    { key: "stage", header: "Buyer / customer stage", value: (r) => r.buyerStage, filter: true },
+    { key: "stage", header: "Buyer stage", value: (r) => r.buyerStage, filter: true, hidden: true },
     {
       key: "prompts",
-      header: "Relevant exact prompts",
+      header: "Linked prompts",
       value: (r) => r.prompts.map((p: any) => p.text).join(" | "),
-      hidden: compact,
+      hidden: true,
       width: 220,
       cell: (r) => (
         <div className="max-w-[300px] space-y-0.5 text-xs">
@@ -51,24 +89,12 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
         </div>
       ),
     },
-    { key: "role", header: "Suggested content role", value: (r) => r.contentRole, filter: true, hidden: compact, cell: (r) => <span className="text-xs">{humanize(r.contentRole)}</span> },
+    { key: "role", header: "Suggested content role", value: (r) => r.contentRole, filter: true, hidden: true, cell: (r) => <span className="text-xs">{humanize(r.contentRole)}</span> },
     { key: "url", header: "Target destination URL", value: (r) => r.targetUrl, hidden: true },
     { key: "anchor", header: "Anchor concept", value: (r) => r.anchorConcept, hidden: true },
     { key: "relsrc", header: "Relationship source", value: (r) => r.relationshipSource, hidden: true },
     { key: "refs", header: "Source references", value: (r) => [r.relationshipCode, ...r.lineageCodes].filter(Boolean).join(", "), hidden: true },
-    { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` → ${r.mergedIntoCode}` : ""}</Badge> },
-    {
-      key: "review",
-      header: "Review status",
-      value: (r) => r.reviewStatus,
-      filter: true,
-      cell: (r) => (
-        <div className="flex flex-col gap-0.5">
-          <Badge status={r.reviewStatus} />
-          {r.isOutdated && <Badge status="outdated" />}
-        </div>
-      ),
-    },
+    { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, hidden: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` → ${r.mergedIntoCode}` : ""}</Badge> },
     { key: "notes", header: "Notes", value: (r) => r.notes, hidden: true },
     {
       key: "actions",
@@ -93,7 +119,7 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
       <DataTable
         rows={topics}
         rowId={(r) => r.id}
-        storageKey={storageKey}
+        storageKey={`${storageKey}-simple`}
         rowClassName={(r) => (r.reviewStatus === "rejected" || r.mergedIntoId ? "opacity-60" : "")}
         bulkActions={(ids, clear) => (
           <>
@@ -267,13 +293,13 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
                       ))}
                     </Select>
                     <Button size="xs" variant="ghost" onClick={() => setLinks(links.filter((_, j) => j !== i))}>
-                      Ã—
+                      ×
                     </Button>
                   </div>
                 );
               })}
             </div>
-            <Input className="mt-2" placeholder="Search prompts to linkâ€¦" value={pq} onChange={(e) => setPq(e.target.value)} />
+            <Input className="mt-2" placeholder="Search prompts to link…" value={pq} onChange={(e) => setPq(e.target.value)} />
             {pq && (
               <div className="mt-1 max-h-40 overflow-y-auto rounded border border-slate-200 text-xs dark:border-slate-700">
                 {prompts
@@ -297,7 +323,7 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
                   <input type="radio" name="primary" checked={t.isPrimary} onChange={() => setTargets(targets.map((x, j) => ({ ...x, isPrimary: j === i })))} /> primary
                 </label>
                 <Button size="xs" variant="ghost" onClick={() => setTargets(targets.filter((_, j) => j !== i))}>
-                  Ã—
+                  ×
                 </Button>
               </div>
             ))}
