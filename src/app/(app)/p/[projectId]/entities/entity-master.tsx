@@ -245,8 +245,8 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
         )}
         {tab === "ai" && (
           <div className="grid gap-3 lg:grid-cols-2">
-            <AiPanel operation="attribute_generation" title="Suggest attributes" description="Adds suggested attributes (size, price…) for you to approve in “Suggested attributes”." clientId={cid} modes={["missing_only", "full", "selected"]} selectedIds={selected} buttonLabel="Suggest" />
-            <AiPanel operation="entity_dedup" title="Find duplicates" description="Suggests merges or removals. Nothing changes until you accept in “Suggested merges”." clientId={cid} modes={["full"]} buttonLabel="Check" />
+            <AiPanel operation="attribute_generation" title="Suggest attributes" description="Adds suggested attributes (size, price…) for you to approve in “Suggested attributes”." clientId={cid} modes={["missing_only", "full", "selected"]} selectedIds={selected} buttonLabel="Suggest" resultHint="Open the “Suggested attributes” tab to approve or reject them." />
+            <AiPanel operation="entity_dedup" title="Find duplicates" description="Suggests merges or removals. Nothing changes until you accept in “Suggested merges”." clientId={cid} modes={["full"]} buttonLabel="Check" resultHint="Open the “Suggested merges” tab to accept or reject them." />
           </div>
         )}
       </div>

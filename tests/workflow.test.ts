@@ -16,6 +16,7 @@ import * as rel from "@/server/services/relationships";
 import * as tp from "@/server/services/topics";
 import * as wt from "@/server/services/weighting";
 import * as libs from "@/server/services/libraries";
+import * as st from "@/server/services/settings";
 import { buildWorkbook, SHEET_KEYS } from "@/server/services/export";
 import { projectStages, projectMetrics } from "@/server/services/dashboard";
 import * as s from "@/db/schema";
@@ -140,6 +141,48 @@ describe("P-Entity workflow (manual AI import path)", () => {
     const sugg = await ents.listSuggestions(ctx, S.clientId);
     expect(sugg[0].status).toBe("pending");
     await ents.resolveSuggestion(ctx, S.clientId, sugg[0].id, "reject");
+  });
+
+  it("duplicate check sends the whole entity list in one prompt (cross-family duplicates)", async () => {
+    const m = await jobs.manualPrompt(ctx, { operation: "entity_dedup", clientId: S.clientId, mode: "full" });
+    expect(m.remaining).toBe(0);
+    expect(m.recordIds).toHaveLength(1);
+    // entities from different families are in the same prompt
+    expect(m.user).toContain('"Encumbrance"');
+    expect(m.user).toContain('"Airport"');
+    // a suggestion that pairs entities from two families, with labelled IDs, is accepted
+    const r = await jobs.manualApply(ctx, {
+      operation: "entity_dedup",
+      clientId: S.clientId,
+      recordIds: m.recordIds,
+      responseText: JSON.stringify({ suggestions: [{ kind: "Duplicate", entity_ids: [`${code("Property Title")} (Property Title)`, code("Ownership")], reasoning: "overlap test" }] }),
+    });
+    expect(r.ok).toBe(1);
+    const sugg = (await ents.listSuggestions(ctx, S.clientId)).find((x) => x.reasoning === "overlap test")!;
+    expect(sugg.kind).toBe("duplicate_warning");
+    await ents.resolveSuggestion(ctx, S.clientId, sugg.id, "reject");
+  });
+
+  it("attribute paste: clear 'nothing left' error, and Next batch skips batches already done", async () => {
+    // give every entity an attribute so "only items not done yet" has nothing left
+    const all = await ents.listClientEntities(ctx, S.clientId);
+    const live = all.filter((e) => e.status === "approved" || e.status === "pending");
+    for (const e of live) await ctx.db.insert(s.entityAttributes).values({ clientEntityId: e.id, name: "Test attr", status: "pending", source: "manual" });
+    const err = await jobs.manualPrompt(ctx, { operation: "attribute_generation", clientId: S.clientId, mode: "missing_only" }).catch((e) => e);
+    expect(err.message).toMatch(/Everything \(redo all\)/);
+    expect(err.details).toEqual({ reason: "nothing_to_process" });
+    // "redo all" with small batches: Next batch moves forward because done batches are skipped
+    await st.saveAiSettings(ctx, { batchSize: 5 });
+    try {
+      const first = await jobs.manualPrompt(ctx, { operation: "attribute_generation", clientId: S.clientId, mode: "full" });
+      expect(first.recordIds).toHaveLength(5);
+      expect(first.recordIds.length + first.remaining).toBe(live.length);
+      const second = await jobs.manualPrompt(ctx, { operation: "attribute_generation", clientId: S.clientId, mode: "full", skipRecordIds: first.recordIds });
+      expect(second.recordIds.some((id) => first.recordIds.includes(id))).toBe(false);
+      expect(second.remaining).toBe(first.remaining - second.recordIds.length);
+    } finally {
+      await st.saveAiSettings(ctx, { batchSize: 20 });
+    }
   });
 
   it("AI variable mapping never overwrites user-reviewed values", async () => {

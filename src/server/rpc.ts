@@ -382,7 +382,7 @@ export const ACTIONS: Record<string, Action> = {
   "jobs.retry": a(z.object({ jobId: id }), (c, i) => jobs.retryJob(c, i.jobId)),
   "jobs.get": a(z.object({ jobId: id }), (c, i) => jobs.getJob(c, i.jobId)),
   "jobs.list": a(z.object({ projectId: id.optional(), clientId: id.optional() }), (c, i) => jobs.listJobs(c, i)),
-  "ai.manualPrompt": a(jobInput, (c, i) => jobs.manualPrompt(c, i)),
+  "ai.manualPrompt": a(jobInput.extend({ skipRecordIds: z.array(z.string().max(300)).max(20000).optional() }), (c, i) => jobs.manualPrompt(c, i)),
   "ai.manualApply": a(jobInput.extend({ responseText: z.string().min(2).max(2_000_000), recordIds: ids, params: z.record(z.string(), z.unknown()).optional() }), (c, i) => jobs.manualApply(c, i)),
 
   /* settings */

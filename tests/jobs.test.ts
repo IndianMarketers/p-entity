@@ -82,7 +82,7 @@ describe("AI batch job runner", () => {
   });
 
   it("prevents duplicate concurrent jobs and reports nothing to do when outputs exist", async () => {
-    await expect(jobs.createJob(ctx, { operation: "variable_mapping", clientId: S.clientId, mode: "missing_only" })).rejects.toThrow(/Nothing to process/);
+    await expect(jobs.createJob(ctx, { operation: "variable_mapping", clientId: S.clientId, mode: "missing_only" })).rejects.toThrow(/nothing new to send/);
   });
 
   it("regeneration reuses cached responses for identical inputs", async () => {

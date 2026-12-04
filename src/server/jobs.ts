@@ -80,7 +80,7 @@ export async function createJob(ctx: Ctx, input: CreateJobInput) {
   if (running[0]) throw conflict("The same operation is already queued or running for this scope. Wait for it or cancel it.");
   const jobInfo: JobInfo = { id: "pending", workspaceId: ctx.workspaceId, clientId, projectId, operation: input.operation, mode, params };
   const records = await HANDLERS[input.operation].listRecords(ctx, jobInfo);
-  if (records.length === 0) throw badRequest("Nothing to process for this selection (all records already have outputs, or no eligible records exist).");
+  if (records.length === 0) throw nothingToProcess(mode);
   if (records.length > settings.maxRecordsPerJob) throw badRequest(`This job would process ${records.length} records; the configured maximum is ${settings.maxRecordsPerJob}. Select fewer records.`);
   if (settings.confirmAboveRecords > 0 && records.length > settings.confirmAboveRecords && !input.confirmed)
     return { needsConfirmation: true as const, records: records.length, batches: Math.ceil(records.length / settings.batchSize), provider: status.provider, model: status.model };
@@ -163,15 +163,29 @@ export async function listJobs(ctx: Ctx, filter: { projectId?: string; clientId?
 
 /* --------------------------- manual structured import --------------------------- */
 
-export async function manualPrompt(ctx: Ctx, input: CreateJobInput) {
+/** Plain-language "nothing to do" error; details.reason lets the UI offer "use all items instead". */
+function nothingToProcess(mode: JobMode) {
+  return mode === "missing_only"
+    ? badRequest(
+        "Every item already has a result, so there is nothing new to send. To run it again for all items, choose “Everything (redo all)” — or tick the rows you want. Results you already approved are never overwritten.",
+        { reason: "nothing_to_process" },
+      )
+    : badRequest("There is nothing to process here yet. Add or approve the items this step needs first.");
+}
+
+export async function manualPrompt(ctx: Ctx, input: CreateJobInput & { skipRecordIds?: string[] }) {
   const { clientId, projectId } = await authorizeScope(ctx, input);
   const mode: JobMode = input.mode ?? "missing_only";
   const params = { ...(input.params ?? {}), recordIds: input.recordIds };
   const info: JobInfo = { id: "manual", workspaceId: ctx.workspaceId, clientId, projectId, operation: input.operation, mode, params };
   const h = HANDLERS[input.operation];
   const settings = await getAiSettings(ctx.db, ctx.workspaceId);
-  const all = await h.listRecords(ctx, info);
-  if (!all.length) throw badRequest("Nothing to process for this selection.");
+  const listed = await h.listRecords(ctx, info);
+  if (!listed.length) throw nothingToProcess(mode);
+  // batches already pasted in this dialog are skipped, so "Next batch" moves on even in "redo all" mode
+  const skip = new Set(input.skipRecordIds ?? []);
+  const all = listed.filter((r) => !skip.has(r));
+  if (!all.length) throw badRequest("All batches are done.");
   const op = OPERATIONS[input.operation];
   const recordIds = all.slice(0, op.batched ? settings.batchSize : 1);
   const built = await h.buildInput(ctx, info, recordIds);

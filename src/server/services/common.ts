@@ -138,10 +138,13 @@ export async function entityCodeMap(db: DBOrTx, clientId: string) {
     byCode,
     byId,
     byName,
-    /** resolve a reference that may be a code, internal id or exact name */
+    /** resolve a reference that may be a code, internal id or exact name - or a code with a label, e.g. "E003 (Risk)" / "E003 - Risk" */
     resolve(ref: string) {
       const k = (ref ?? "").trim();
-      return byCode.get(k.toUpperCase()) ?? byId.get(k) ?? byName.get(k.toLowerCase()) ?? null;
+      const exact = byCode.get(k.toUpperCase()) ?? byId.get(k) ?? byName.get(k.toLowerCase());
+      if (exact) return exact;
+      const lead = k.match(/^([A-Za-z]{1,3}\d{1,6})\b/);
+      return (lead && byCode.get(lead[1].toUpperCase())) ?? null;
     },
   };
 }

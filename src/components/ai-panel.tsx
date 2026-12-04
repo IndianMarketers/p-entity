@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardPaste, Copy, RefreshCw, Settings2, Sparkles, XCircle } from "lucide-react";
 import { Badge, Button, Dialog, Notice, Progress, Select, Textarea, Label, humanize } from "./ui";
-import { rpc, copyText } from "./rpc";
+import { rpc, copyText, RpcError } from "./rpc";
 import { useToast } from "./ui/toast";
 import { useApp } from "./app-shell";
 
@@ -48,6 +48,7 @@ export function AiPanel({
   disabledReason,
   compact,
   buttonLabel = "Generate with AI",
+  resultHint,
 }: {
   operation: string;
   title: string;
@@ -60,6 +61,8 @@ export function AiPanel({
   disabledReason?: string;
   compact?: boolean;
   buttonLabel?: string;
+  /** shown after a pasted answer is saved, e.g. where to find the results */
+  resultHint?: string;
 }) {
   const { ai, role } = useApp();
   const router = useRouter();
@@ -210,7 +213,7 @@ export function AiPanel({
           <b>{confirm?.records}</b> items will be sent to <b>{ai.provider}</b> in <b>{confirm?.batches}</b> batches. Your AI provider bills this usage. Items that were already processed with the same input are reused for free.
         </p>
       </Dialog>
-      {manualOpen && <ManualImportDialog onClose={() => setManualOpen(false)} input={input(true)} title={title} />}
+      {manualOpen && <ManualImportDialog onClose={() => setManualOpen(false)} input={input(true)} title={title} resultHint={resultHint} />}
     </div>
   );
 }
@@ -281,30 +284,38 @@ function JobRow({ job, onChange }: { job: Job; onChange: () => void }) {
   );
 }
 
-function ManualImportDialog({ onClose, input, title }: { onClose: () => void; input: Record<string, unknown>; title: string }) {
+function ManualImportDialog({ onClose, input: baseInput, title, resultHint }: { onClose: () => void; input: Record<string, unknown>; title: string; resultHint?: string }) {
   const router = useRouter();
   const { push } = useToast();
   const [prompt, setPrompt] = useState<{ system: string; user: string; recordIds: string[]; params: Record<string, unknown>; remaining: number; version: string; title: string } | null>(null);
   const [error, setError] = useState("");
+  const [nothingLeft, setNothingLeft] = useState(false);
+  const [modeOverride, setModeOverride] = useState<Mode | null>(null);
   const [response, setResponse] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [separate, setSeparate] = useState(false);
   const [result, setResult] = useState<{ ok: number; failed: number; messages: string[] } | null>(null);
+  // batches already saved in this dialog - skipped so "Next batch" always moves on
+  const doneIds = useRef<string[]>([]);
+  const input = modeOverride ? { ...baseInput, mode: modeOverride, recordIds: undefined } : baseInput;
 
-  const loadPrompt = useCallback(async () => {
+  const loadPrompt = useCallback(async (mode: Mode | null) => {
     setError("");
+    setNothingLeft(false);
     setPrompt(null);
     setCopied(false);
     try {
-      setPrompt(await rpc("ai.manualPrompt", input));
+      const inp = mode ? { ...baseInput, mode, recordIds: undefined } : baseInput;
+      setPrompt(await rpc("ai.manualPrompt", { ...inp, skipRecordIds: doneIds.current }));
     } catch (e) {
       setError((e as Error).message);
+      setNothingLeft((e as RpcError).details !== undefined && ((e as RpcError).details as { reason?: string } | null)?.reason === "nothing_to_process");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    loadPrompt();
+    loadPrompt(null);
   }, [loadPrompt]);
 
   const combined = prompt ? `${prompt.system}\n\n---\n\n${prompt.user}` : "";
@@ -325,7 +336,7 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
               onClick={() => {
                 setResult(null);
                 setResponse("");
-                loadPrompt();
+                loadPrompt(modeOverride);
               }}
             >
               Next batch ({prompt.remaining} items left)
@@ -341,6 +352,7 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
                 setBusy(true);
                 try {
                   const r = await rpc<{ ok: number; failed: number; messages: string[] }>("ai.manualApply", { ...input, recordIds: prompt.recordIds, params: prompt.params, responseText: response });
+                  doneIds.current = [...doneIds.current, ...prompt.recordIds];
                   setResult(r);
                   push({ kind: r.failed ? "info" : "success", title: `Saved ${r.ok} item(s)${r.failed ? `, ${r.failed} skipped` : ""}` });
                   router.refresh();
@@ -357,7 +369,20 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
         </>
       }
     >
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && (nothingLeft ? <Notice tone="info">{error}</Notice> : <Notice tone="error">{error}</Notice>)}
+      {nothingLeft && (
+        <div className="mt-3">
+          <Button
+            variant="primary"
+            onClick={() => {
+              setModeOverride("full");
+              loadPrompt("full");
+            }}
+          >
+            Use all items instead
+          </Button>
+        </div>
+      )}
       {!prompt && !error && <p className="text-sm text-slate-500">Preparing…</p>}
       {prompt && !result && (
         <div className="space-y-4">
@@ -377,9 +402,11 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
               >
                 <Copy className="h-3.5 w-3.5" /> {copied ? "Copied ✓" : "Copy prompt"}
               </Button>
-              <span className="text-xs text-slate-500">
-                {prompt.recordIds.length} item(s) in this batch{prompt.remaining > 0 ? `, ${prompt.remaining} more after this` : ""}.
-              </span>
+              {(prompt.recordIds.length > 1 || prompt.remaining > 0) && (
+                <span className="text-xs text-slate-500">
+                  {prompt.recordIds.length} item(s) in this batch{prompt.remaining > 0 ? `, ${prompt.remaining} more after this` : ""}.
+                </span>
+              )}
               <button className="ml-auto text-xs text-slate-500 underline" onClick={() => setSeparate(!separate)}>
                 {separate ? "Show as one block" : "Show instruction and data separately"}
               </button>
@@ -414,9 +441,13 @@ function ManualImportDialog({ onClose, input, title }: { onClose: () => void; in
       )}
       {result && (
         <div className="space-y-2">
-          <Notice tone={result.failed ? "warn" : "ok"}>
-            Saved {result.ok} item(s){result.failed ? `; ${result.failed} could not be used (details below)` : ""}.
-          </Notice>
+          {result.ok === 0 && result.failed === 0 ? (
+            <Notice tone="info">The answer was read correctly, but it had nothing to add (for example, the AI found no duplicates).</Notice>
+          ) : (
+            <Notice tone={result.failed ? "warn" : "ok"}>
+              Saved {result.ok} item(s){result.failed ? `; ${result.failed} could not be used (details below)` : ""}.{resultHint && result.ok > 0 ? ` ${resultHint}` : ""}
+            </Notice>
+          )}
           {result.messages.length > 0 && (
             <ul className="max-h-40 overflow-y-auto text-xs text-slate-600 dark:text-slate-300">
               {result.messages.map((m, i) => (

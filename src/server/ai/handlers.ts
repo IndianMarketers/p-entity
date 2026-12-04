@@ -298,18 +298,28 @@ const attributeGeneration: Handler = {
   },
 };
 
+/**
+ * Duplicates are checked across the WHOLE entity list in one go: splitting by family hid duplicates
+ * that sit in different families (e.g. "Title Deed" in Legal vs "Property Title" in Documentation).
+ * The list is compact (ID, name, family, short definition), so even a few hundred entities fit.
+ */
+const DEDUP_ALL = "all_entities";
 const entityDedup: Handler = {
   scope: "client",
   async listRecords(ctx, job) {
-    const ents = await ctx.db.select({ f: s.clientEntities.familyName }).from(s.clientEntities).where(and(eq(s.clientEntities.clientId, job.clientId!), inArray(s.clientEntities.status, ["approved", "pending"])));
-    return selectedOr(job, [...new Set(ents.map((e) => e.f))].sort());
+    const [row] = await ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(s.clientEntities)
+      .where(and(eq(s.clientEntities.clientId, job.clientId!), inArray(s.clientEntities.status, ["approved", "pending"])));
+    return (row?.n ?? 0) >= 2 ? [DEDUP_ALL] : [];
   },
-  async buildInput(ctx, job, recordIds) {
+  async buildInput(ctx, job) {
     const ents = await ctx.db
       .select()
       .from(s.clientEntities)
-      .where(and(eq(s.clientEntities.clientId, job.clientId!), inArray(s.clientEntities.familyName, recordIds), inArray(s.clientEntities.status, ["approved", "pending"])));
-    return { sections: [["entities", ents.map((e) => ({ id: e.code, name: e.name, family: e.familyName, definition: e.definition, status: e.status }))]] };
+      .where(and(eq(s.clientEntities.clientId, job.clientId!), inArray(s.clientEntities.status, ["approved", "pending"])))
+      .orderBy(s.clientEntities.code);
+    return { sections: [["entities", ents.map((e) => ({ id: e.code, name: e.name, family: e.familyName, definition: e.definition.slice(0, 200), status: e.status }))]] };
   },
   async apply(ctx, job, output, _r, meta) {
     const v = validate(ops.dedupOut, output);
