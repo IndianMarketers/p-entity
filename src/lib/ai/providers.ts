@@ -270,9 +270,42 @@ export async function checkConnectivity(cfg: ProviderConfig): Promise<{ ok: bool
   }
 }
 
-/** Extract the first JSON object/array from a model reply (handles ```json fences and stray prose). */
+/**
+ * Undo the damage that copying an answer out of a chat app / rich-text editor often does:
+ * HTML entities (&#x20; &nbsp; ...), markdown escapes (\[ \_ \*), a backslash at the end of
+ * every line, non-breaking / zero-width spaces.
+ */
+export function cleanPastedJson(text: string): string {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&")
+    .replace(/[   ]/g, " ")
+    .replace(/[​-‍﻿]/g, "")
+    .replace(/\\[ \t]*(\r?\n)/g, "$1") // markdown hard line breaks: "{\" at line end
+    .replace(/(?<!\\)\\([[\]_*#`~>!+\-.(){}|])/g, "$1"); // markdown escapes - never valid JSON escapes
+}
+
+/** Last resort: curly quotes -> straight quotes, trailing commas removed. */
+function relaxJson(text: string): string {
+  return text.replace(/[“”„″]/g, '"').replace(/,\s*([}\]])/g, "$1");
+}
+
+/** Extract the first JSON object/array from a model reply (handles ```json fences, stray prose and copy-paste damage). */
 export function extractJson(text: string): unknown {
   if (!text) return null;
+  const strict = extractJsonStrict(text);
+  if (strict !== null) return strict;
+  const cleaned = cleanPastedJson(text);
+  return extractJsonStrict(cleaned) ?? extractJsonStrict(relaxJson(cleaned));
+}
+
+function extractJsonStrict(text: string): unknown {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = (fenced ? fenced[1] : text).trim();
   try {

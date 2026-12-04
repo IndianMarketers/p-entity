@@ -87,25 +87,62 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
   return new TextDecoder("utf-8").decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
 }
 
+/** Our robots.txt product token (the part before "/version"). */
+export const ROBOTS_TOKEN = "PEntityIntelligenceEngine";
+
+function robotsPatternMatches(pattern: string, path: string): boolean {
+  // RFC 9309: "*" matches any sequence, a trailing "$" anchors the end.
+  const anchored = pattern.endsWith("$");
+  const body = anchored ? pattern.slice(0, -1) : pattern;
+  const re = new RegExp("^" + body.split("*").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + (anchored ? "$" : ""));
+  return re.test(path);
+}
+
+/**
+ * RFC 9309 robots.txt evaluation:
+ *  - a group naming our product token (exact, case-insensitive) wins; otherwise the "*" group applies
+ *  - consecutive User-agent lines share one group
+ *  - longest matching Allow/Disallow rule wins; Allow wins a tie; empty Disallow allows everything
+ */
+export function robotsTxtAllows(robotsTxt: string, pathAndQuery: string, token = ROBOTS_TOKEN): boolean {
+  type Group = { agents: string[]; rules: Array<{ allow: boolean; pattern: string }> };
+  const groups: Group[] = [];
+  let current: Group | null = null;
+  let lastWasAgent = false;
+  for (const line of robotsTxt.split(/\r?\n/)) {
+    const m = line.replace(/#.*/, "").trim().match(/^([a-z-]+)\s*:\s*(.*)$/i);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const val = m[2].trim();
+    if (key === "user-agent") {
+      if (!current || !lastWasAgent) groups.push((current = { agents: [], rules: [] }));
+      current.agents.push(val.toLowerCase().split("/")[0].trim());
+      lastWasAgent = true;
+    } else {
+      lastWasAgent = false;
+      if (current && (key === "allow" || key === "disallow") && val) current.rules.push({ allow: key === "allow", pattern: val });
+    }
+  }
+  const me = token.toLowerCase();
+  let applicable = groups.filter((g) => g.agents.includes(me));
+  if (applicable.length === 0) applicable = groups.filter((g) => g.agents.includes("*"));
+  let best: { allow: boolean; len: number } | null = null;
+  for (const r of applicable.flatMap((g) => g.rules)) {
+    if (!robotsPatternMatches(r.pattern, pathAndQuery)) continue;
+    const len = r.pattern.length;
+    if (!best || len > best.len || (len === best.len && r.allow)) best = { allow: r.allow, len };
+  }
+  return best ? best.allow : true;
+}
+
 async function robotsAllows(url: URL, timeoutMs: number): Promise<boolean> {
   try {
     const robotsUrl = new URL("/robots.txt", url.origin);
     await assertPublicUrl(robotsUrl.toString());
     const res = await fetch(robotsUrl, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs), headers: { "user-agent": USER_AGENT } });
     if (!res.ok) return true;
-    const text = await readCapped(res, 256 * 1024);
-    let applies = false;
-    const disallows: string[] = [];
-    for (const line of text.split(/\r?\n/)) {
-      const l = line.replace(/#.*/, "").trim();
-      const m = l.match(/^([a-z-]+)\s*:\s*(.*)$/i);
-      if (!m) continue;
-      const key = m[1].toLowerCase();
-      const val = m[2].trim();
-      if (key === "user-agent") applies = val === "*" || USER_AGENT.toLowerCase().includes(val.toLowerCase());
-      else if (key === "disallow" && applies && val) disallows.push(val);
-    }
-    return !disallows.some((d) => url.pathname.startsWith(d));
+    const text = await readCapped(res, 512 * 1024);
+    return robotsTxtAllows(text, url.pathname + url.search);
   } catch {
     return true;
   }
@@ -123,7 +160,7 @@ export async function safeFetchText(raw: string, opts: { timeoutMs?: number; max
   const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
   const maxRedirects = opts.maxRedirects ?? 5;
   let url = await assertPublicUrl(raw);
-  if (!(await robotsAllows(url, timeoutMs))) throw new UnsafeUrlError("The site's robots.txt disallows fetching this page.");
+  if (!(await robotsAllows(url, timeoutMs))) throw new UnsafeUrlError("This website's robots.txt asks tools not to read this page. Open it in your browser, copy the text and add it below as a pasted document instead.");
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const res = await fetch(url, {
       redirect: "manual",
@@ -147,9 +184,14 @@ export async function safeFetchText(raw: string, opts: { timeoutMs?: number; max
 }
 
 /** Very small HTML -> readable text converter (no script/style, collapses whitespace). */
+function decodeNumericEntities(s: string): string {
+  const safe = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : " ");
+  return s.replace(/&#x([0-9a-f]+);/gi, (_, h) => safe(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => safe(parseInt(d, 10)));
+}
+
 export function htmlToText(html: string): { title: string; text: string } {
-  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim();
-  const text = html
+  const title = decodeNumericEntities((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim());
+  const text = decodeNumericEntities(html
     .replace(/<(head|script|style|noscript|svg|iframe|template)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<title[\s\S]*?<\/title>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
@@ -163,6 +205,6 @@ export function htmlToText(html: string): { title: string; text: string } {
     .replace(/&#39;/g, "'")
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")
-    .trim();
+    .trim());
   return { title, text: text.slice(0, 60000) };
 }
