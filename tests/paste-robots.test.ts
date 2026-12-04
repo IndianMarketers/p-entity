@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { extractJson } from "@/lib/ai/providers";
 import { robotsTxtAllows, htmlToText } from "@/lib/security/safe-fetch";
-import { OPERATIONS } from "@/lib/ai/operations";
+import { OPERATIONS, buildUserPrompt } from "@/lib/ai/operations";
 
 describe("pasted AI answers copied out of chat apps", () => {
   // Exactly the shape ChatGPT's copy button produced: "\" at every line end + &#x20; for indentation.
@@ -46,6 +46,44 @@ describe("pasted AI answers copied out of chat apps", () => {
 
   it("does not damage valid JSON that contains real escapes", () => {
     expect(extractJson('{"path": "C:\\\\x", "q": "say \\"hi\\""}')).toEqual({ path: "C:\\x", q: 'say "hi"' });
+  });
+});
+
+describe("forgiving option fields in AI answers", () => {
+  const base = { name: "X", family: "Core Real Estate" };
+
+  it("accepts the entity answer GPT gave with made-up / differently-written roles", () => {
+    const r = OPERATIONS.entity_library.schema.safeParse({
+      entities: [
+        { ...base, role: "primary" },
+        { ...base, role: "Supporting" },
+        { ...base, role: "Attribute Concept" },
+        { ...base, role: "attribute-concept" },
+        { ...base, role: "decision_factor" },
+        { ...base },
+        { ...base, is_audience_concept: "Yes", level: "Sub Entity" },
+      ],
+    });
+    expect(r.success).toBe(true);
+    const roles = (r.data as { entities: Array<{ role: string; level: string; is_audience_concept: boolean }> }).entities;
+    expect(roles.map((e) => e.role)).toEqual(["primary", "secondary", "attribute_concept", "attribute_concept", "secondary", "secondary", "secondary"]);
+    expect(roles[6].level).toBe("sub_entity");
+    expect(roles[6].is_audience_concept).toBe(true);
+  });
+
+  it("Yes/No for decision-factor mapping, but never guesses an unclear answer", () => {
+    const ok = OPERATIONS.variable_mapping.schema.safeParse({ results: [{ entity_id: "E1", mappings: [{ variable_id: "V1", applicable: "Yes" }, { variable_id: "V2", applicable: "no" }] }] });
+    expect(ok.success).toBe(true);
+    const bad = OPERATIONS.variable_mapping.schema.safeParse({ results: [{ entity_id: "E1", mappings: [{ variable_id: "V1", applicable: "maybe" }] }] });
+    expect(bad.success).toBe(false);
+  });
+
+  it("lists the allowed values in the prompt", () => {
+    const prompt = buildUserPrompt(OPERATIONS.entity_library, [["x", {}]]);
+    expect(prompt).toContain('- entities.role: "primary" | "secondary" | "attribute_concept" | "contextual" | "conditional"');
+    expect(prompt).toContain("- entities.is_audience_concept: true | false");
+    const topics = buildUserPrompt(OPERATIONS.topic_generation, [["x", {}]]);
+    expect(topics).toContain("topics.suggested_destination:");
   });
 });
 

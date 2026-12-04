@@ -20,6 +20,28 @@ export const GENERAL_RULES = `GENERAL RULES (apply to every task):
 - Identify material, direct relationships only - not trivial or merely theoretical ones.
 - Avoid repetitive output. Return ONLY one valid JSON object matching the requested schema.`;
 
+const normaliseOption = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase().replace(/[\s-]+/g, "_") : v);
+
+/**
+ * Forgiving enum for AI output: "Attribute Concept" / "attribute-concept" -> "attribute_concept",
+ * known synonyms are mapped, anything else falls back to a safe value instead of failing the
+ * whole answer. Everything the AI returns is reviewed by a person before it is used.
+ */
+function flexEnum<const T extends readonly [string, ...string[]]>(values: T, fallback: T[number], synonyms: Record<string, T[number]> = {}) {
+  return z.preprocess((v) => {
+    const n = normaliseOption(v);
+    return typeof n === "string" && !(values as readonly string[]).includes(n) && synonyms[n] ? synonyms[n] : n;
+  }, z.enum(values).catch(fallback));
+}
+
+/** true / "true" / "Yes" / "Y" / 1 -> true; false / "No" / "N" / 0 -> false. Anything else is rejected. */
+const flexBool = z.preprocess((v) => {
+  if (typeof v === "number") return v === 1 ? true : v === 0 ? false : v;
+  if (typeof v !== "string") return v;
+  const n = v.trim().toLowerCase();
+  return ["true", "yes", "y", "1"].includes(n) ? true : ["false", "no", "n", "0"].includes(n) ? false : v;
+}, z.boolean());
+
 const str = z.string().trim();
 const optStr = z.string().trim().optional().default("");
 const strArr = z.array(z.string().trim()).optional().default([]);
@@ -55,10 +77,21 @@ const entityOut = z.object({
   definition: optStr,
   attributes: strArr,
   aliases: strArr,
-  level: z.enum(["generic", "sub_entity", "specific_concept", "named_instance"]).optional().default("generic"),
-  role: z.enum(["primary", "secondary", "attribute_concept", "contextual", "conditional"]).optional().default("primary"),
-  applicability_type: z.enum(["universal", "conditional", "contextual"]).optional().default("universal"),
-  is_audience_concept: z.boolean().optional().default(false),
+  level: flexEnum(["generic", "sub_entity", "specific_concept", "named_instance"], "generic", { subentity: "sub_entity", child: "sub_entity", specific: "specific_concept", concept: "specific_concept", named: "named_instance", instance: "named_instance" }),
+  role: flexEnum(["primary", "secondary", "attribute_concept", "contextual", "conditional"], "secondary", {
+    core: "primary",
+    main: "primary",
+    supporting: "secondary",
+    support: "secondary",
+    attribute: "attribute_concept",
+    characteristic: "attribute_concept",
+    context: "contextual",
+    location: "contextual",
+    situational: "conditional",
+    optional: "conditional",
+  }),
+  applicability_type: flexEnum(["universal", "conditional", "contextual"], "universal", { general: "universal", always: "universal", context: "contextual", situational: "conditional" }),
+  is_audience_concept: flexBool.optional().default(false),
   parent: optStr,
 });
 export const entityLibraryOut = z.object({ entities: z.array(entityOut) });
@@ -75,7 +108,7 @@ export const attributeGenOut = z.object({
 export const dedupOut = z.object({
   suggestions: z.array(
     z.object({
-      kind: z.enum(["merge", "remove", "edit", "duplicate_warning"]),
+      kind: flexEnum(["merge", "remove", "edit", "duplicate_warning"], "duplicate_warning", { duplicate: "duplicate_warning", delete: "remove", rename: "edit" }),
       entity_ids: z.array(str).min(1),
       reasoning: str.min(1),
       proposed_name: optStr,
@@ -107,7 +140,7 @@ export const variableMappingOut = z.object({
   results: z.array(
     z.object({
       entity_id: str,
-      mappings: z.array(z.object({ variable_id: str, applicable: z.boolean(), reason: optStr })),
+      mappings: z.array(z.object({ variable_id: str, applicable: flexBool, reason: optStr })),
     }),
   ),
 });
@@ -116,9 +149,9 @@ export const promptMappingOut = z.object({
   results: z.array(
     z.object({
       prompt_id: str,
-      status: z.enum(["mapped", "requires_previous_context", "ambiguous", "no_relevant_entity"]),
+      status: flexEnum(["mapped", "requires_previous_context", "ambiguous", "no_relevant_entity"], "ambiguous", { no_entity: "no_relevant_entity", unmapped: "no_relevant_entity", needs_context: "requires_previous_context" }),
       existing_entities: z.array(z.object({ entity_id: str, reason: optStr })).optional().default([]),
-      attributes: z.array(z.object({ name: str.min(1), entity_id: optStr, is_new: z.boolean().optional().default(false) })).optional().default([]),
+      attributes: z.array(z.object({ name: str.min(1), entity_id: optStr, is_new: flexBool.optional().default(false) })).optional().default([]),
       new_entities: z
         .array(
           z.object({
@@ -144,7 +177,7 @@ export const newEntityRefineOut = z.object({
   definition: str,
   family: optStr,
   attributes: strArr,
-  is_distinct: z.boolean(),
+  is_distinct: flexBool,
   closest_existing_entity_id: optStr,
   reasoning: str,
 });
@@ -154,10 +187,10 @@ export const contextCandidatesOut = z.object({
     z.object({
       entity_id: str,
       name: str.min(1),
-      context_type: z.enum(["geography", "locality", "product", "service", "persona", "occasion", "business_category", "custom"]).optional().default("custom"),
+      context_type: flexEnum(["geography", "locality", "product", "service", "persona", "occasion", "business_category", "custom"], "custom", { city: "geography", region: "geography", location: "geography", area: "locality", neighbourhood: "locality", neighborhood: "locality", category: "business_category" }),
       attributes: strArr,
       relationship: optStr,
-      applicability: z.enum(["applicable", "conditional", "not_applicable", "requires_review"]).optional().default("requires_review"),
+      applicability: flexEnum(["applicable", "conditional", "not_applicable", "requires_review"], "requires_review", { yes: "applicable", no: "not_applicable" }),
       claim: optStr,
       source_url: optStr,
       source_title: optStr,
@@ -169,7 +202,7 @@ export const contextApplicabilityOut = z.object({
   results: z.array(
     z.object({
       entity_id: str,
-      applicability: z.enum(["applicable", "conditional", "not_applicable", "requires_review"]),
+      applicability: flexEnum(["applicable", "conditional", "not_applicable", "requires_review"], "requires_review", { yes: "applicable", no: "not_applicable" }),
       reason: optStr,
     }),
   ),
@@ -197,7 +230,7 @@ export const relationshipOut = z.object({
       primary_entity_id: str,
       supporting_entity_ids: z.array(str).min(1),
       attribute: optStr,
-      relationship_type: z.enum(RELATIONSHIP_TYPES).catch("associated_with"),
+      relationship_type: flexEnum(RELATIONSHIP_TYPES, "associated_with"),
       custom_type: optStr,
       description: str.min(1),
       context_instance_ids: strArr,
@@ -230,16 +263,16 @@ export const topicGenOut = z.object({
       primary_entity_id: str,
       supporting_entity_ids: strArr,
       context_instance_ids: strArr,
-      topic_type: z.enum(["generic", "context_specific"]),
+      topic_type: flexEnum(["generic", "context_specific"], "generic", { contextual: "context_specific", specific: "context_specific", local: "context_specific" }),
       attribute: optStr,
       broad_topic: str.min(1),
       medium_topic: str.min(1),
       narrow_topic: str.min(1),
-      preliminary_intent: z.enum(INTENTS).catch("requires_review"),
+      preliminary_intent: flexEnum(INTENTS, "requires_review", { commercial: "commercial_investigation" }),
       buyer_stage: optStr,
       content_genre: optStr,
-      topic_depth: z.enum(DEPTHS).catch("focused"),
-      suggested_destination: z.enum(DESTINATIONS).catch("requires_manual_validation"),
+      topic_depth: flexEnum(DEPTHS, "focused"),
+      suggested_destination: flexEnum(DESTINATIONS, "requires_manual_validation", { blog: "supporting_blog", guide: "comprehensive_guide", faq: "faq_or_article_section" }),
       anchor_concept: optStr,
       related_prompt_ids: strArr,
       reason: str.min(1),
@@ -251,7 +284,7 @@ export const promptTopicOut = z.object({
   results: z.array(
     z.object({
       prompt_id: str,
-      topic_ids: z.array(z.object({ topic_id: str, placement: z.enum(PLACEMENTS).catch("requires_review") })).optional().default([]),
+      topic_ids: z.array(z.object({ topic_id: str, placement: flexEnum(PLACEMENTS, "requires_review") })).optional().default([]),
       suggested_destination: optStr,
       reasoning: optStr,
     }),
@@ -262,16 +295,12 @@ export const consolidationOut = z.object({
   results: z.array(
     z.object({
       group_id: str,
-      classification: z.enum([
-        "exact_duplicate",
-        "near_duplicate",
-        "shared_intent",
-        "parent_child",
-        "possible_section",
-        "geographic_duplicate",
-        "generic_across_contexts",
+      // unknown -> "distinct": the safe choice, nothing gets merged
+      classification: flexEnum(
+        ["exact_duplicate", "near_duplicate", "shared_intent", "parent_child", "possible_section", "geographic_duplicate", "generic_across_contexts", "distinct"],
         "distinct",
-      ]),
+        { duplicate: "exact_duplicate", similar: "near_duplicate", section: "possible_section" },
+      ),
       parent_topic_id: optStr,
       reasoning: str.min(1),
       proposed_narrow_topic: optStr,
@@ -284,9 +313,9 @@ export const intentRoutingOut = z.object({
   results: z.array(
     z.object({
       topic_id: str,
-      preliminary_intent: z.enum(INTENTS).catch("requires_review"),
+      preliminary_intent: flexEnum(INTENTS, "requires_review", { commercial: "commercial_investigation" }),
       buyer_stage: optStr,
-      suggested_destination: z.enum(DESTINATIONS).catch("requires_manual_validation"),
+      suggested_destination: flexEnum(DESTINATIONS, "requires_manual_validation", { blog: "supporting_blog", guide: "comprehensive_guide", faq: "faq_or_article_section" }),
       reason: optStr,
     }),
   ),
@@ -688,11 +717,47 @@ export function wrapData(label: string, data: unknown): string {
   return `<data name="${label}">\n${body.replace(/<\/data>/gi, "</ data>")}\n</data>`;
 }
 
+/** Walk a Zod (v4) schema and collect every fixed-choice field and yes/no field, so the prompt can list them. */
+export function describeAllowedValues(schema: z.ZodType): string[] {
+  const out = new Map<string, string>();
+  const visit = (s: unknown, path: string) => {
+    const def = (s as { _zod?: { def?: Record<string, unknown> } })?._zod?.def;
+    if (!def) return;
+    switch (def.type) {
+      case "object":
+        for (const [k, v] of Object.entries(def.shape as Record<string, unknown>)) visit(v, path ? `${path}.${k}` : k);
+        return;
+      case "array":
+        return visit(def.element, path);
+      case "optional":
+      case "nullable":
+      case "default":
+      case "catch":
+      case "readonly":
+      case "nonoptional":
+        return visit(def.innerType, path);
+      case "pipe":
+        visit(def.in, path);
+        return visit(def.out, path);
+      case "enum":
+        out.set(path, Object.values(def.entries as Record<string, string>).map((v) => `"${v}"`).join(" | "));
+        return;
+      case "boolean":
+        out.set(path, "true | false (JSON booleans, not strings)");
+        return;
+    }
+  };
+  visit(schema, "");
+  return [...out].map(([path, values]) => `- ${path}: ${values}`);
+}
+
 export function buildUserPrompt(op: OperationDef, sections: Array<[string, unknown]>, extraInstruction = ""): string {
+  const allowed = describeAllowedValues(op.schema);
   return [
     ...sections.map(([label, data]) => wrapData(label, data)),
     extraInstruction,
     `Return ONLY a JSON object matching this example structure (values are illustrative, do not copy them):\n${JSON.stringify(op.example)}`,
+    allowed.length ? `These fields accept ONLY the listed values - use one of them exactly:\n${allowed.join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
