@@ -489,7 +489,8 @@ export async function buildSheets(ctx: Ctx, projectId: string): Promise<SheetDat
     note: "Semantic similarity is not SERP overlap.",
   });
 
-  const finals = topics.filter((t) => t.reviewStatus === "approved_for_export");
+  // merged originals keep their old status for lineage; only the merged topic is a final
+  const finals = topics.filter((t) => t.reviewStatus === "approved_for_export" && !t.mergedIntoId);
   sheets.push({ name: SHEET_KEYS[11], columns: TOPIC_COLS, rows: finals.map(topicRow), statusCol: 28, note: "Approved for manual SEO validation - not validated blog recommendations." });
 
   /* 13 Manual SEO validation - blank metric columns */

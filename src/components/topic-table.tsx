@@ -95,7 +95,7 @@ export function TopicTable({ topics, projectId, prompts, stages, genres, onSelec
     { key: "relsrc", header: "Relationship source", value: (r) => r.relationshipSource, hidden: true },
     { key: "refs", header: "Source references", value: (r) => [r.relationshipCode, ...r.lineageCodes].filter(Boolean).join(", "), hidden: true },
     { key: "cons", header: "Consolidation", value: (r) => r.consolidationStatus, filter: true, hidden: true, cell: (r) => <Badge status={r.consolidationStatus === "unique_candidate" ? undefined : r.consolidationStatus}>{humanize(r.consolidationStatus)}{r.mergedIntoCode ? ` → ${r.mergedIntoCode}` : ""}</Badge> },
-    { key: "notes", header: "Notes", value: (r) => r.notes, hidden: true },
+    { key: "notes", header: "Notes", value: (r) => r.notes },
     {
       key: "actions",
       header: "",
@@ -171,7 +171,11 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
     anchorConcept: topic.anchorConcept,
     reason: topic.reason,
     notes: topic.notes,
+    primaryEntityName: topic.primary?.name ?? "",
   });
+  // the AI quality check writes "(better entity: X)" into the notes - offer it as a one-click fix
+  // names can contain brackets ("Floor Space Index (FSI) / Plot Ratio"): read up to the line's last ")"
+  const suggested = /\(better entity: (.+)\)\s*$/m.exec(topic.notes ?? "")?.[1]?.trim() ?? "";
   const [links, setLinks] = useState<Array<{ promptId: string; placement: string }>>(topic.prompts.map((p: any) => ({ promptId: p.id, placement: p.placement })));
   const [targets, setTargets] = useState<Array<{ url: string; anchorConcept: string; isPrimary: boolean }>>(topic.targets.map((t: any) => ({ url: t.url, anchorConcept: t.anchorConcept, isPrimary: t.isPrimary })));
   const [pq, setPq] = useState("");
@@ -209,6 +213,14 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
           </Field>
           <Field label="Narrow topic">
             <Textarea value={v.narrowTopic} onChange={set("narrowTopic")} className="min-h-[48px]" />
+          </Field>
+          <Field label="About (primary entity - must be an approved entity name)">
+            <Input value={v.primaryEntityName} onChange={set("primaryEntityName")} />
+            {suggested && suggested.toLowerCase() !== v.primaryEntityName.trim().toLowerCase() && (
+              <button type="button" className="mt-1 text-[11px] text-brand-700 underline dark:text-brand-100" onClick={() => setV({ ...v, primaryEntityName: suggested })}>
+                Use the AI check&apos;s suggestion: {suggested}
+              </button>
+            )}
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Topic type">

@@ -152,7 +152,14 @@ export async function generateStructured(cfg: ProviderConfig, req: StructuredReq
   const st = providerStatus(cfg);
   if (!st.configured) throw new ProviderError(`AI provider not configured (${st.provider}${st.missing.length ? `; missing ${st.missing.join(", ")}` : ""}).`, false);
   const model = req.model || st.model;
-  const maxTokens = req.maxOutputTokens ?? 8000;
+  let maxTokens = req.maxOutputTokens ?? 8000;
+  if (st.provider === "groq") {
+    // Groq counts prompt + requested output against its tokens-per-minute limit (8,000 on the free tier):
+    // asking for more than fits makes every attempt fail with 413, so ask only for what fits.
+    const tpm = Number(process.env.GROQ_TPM_LIMIT) || 8000;
+    const promptTokens = Math.ceil((req.system.length + req.user.length) / 3.5);
+    maxTokens = Math.max(1024, Math.min(maxTokens, tpm - promptTokens - 200));
+  }
   const temperature = req.temperature ?? 0.2;
   if (req.grounding && !st.supportsGrounding) throw new ProviderError("Search grounding is not available for the configured provider.", false);
 
@@ -170,7 +177,8 @@ export async function generateStructured(cfg: ProviderConfig, req: StructuredReq
           temperature,
           max_completion_tokens: maxTokens,
           response_format: { type: "json_object" },
-          ...(isGroq && /gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
+          // "medium" thinks before answering (better judgement); AI_REASONING_EFFORT=low|medium|high overrides
+          ...(isGroq && /gpt-oss/i.test(model) ? { reasoning_effort: process.env.AI_REASONING_EFFORT || "medium" } : {}),
           messages: [
             { role: "system", content: req.system },
             { role: "user", content: req.user },

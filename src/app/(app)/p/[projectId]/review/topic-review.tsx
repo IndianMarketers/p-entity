@@ -35,7 +35,7 @@ export function TopicReview({ initialTab, project, client, topics, prompts, stag
       <StepGuide step="review" />
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Topic ideas" value={topics.filter((t: any) => !["rejected", "superseded"].includes(t.reviewStatus) && !t.mergedIntoId).length} />
-        <Stat label="Approved" value={topics.filter((t: any) => t.reviewStatus === "approved_for_export").length} tone="ok" />
+        <Stat label="Approved" value={topics.filter((t: any) => t.reviewStatus === "approved_for_export" && !t.mergedIntoId).length} tone="ok" />
         <Stat label="Rejected" value={topics.filter((t: any) => t.reviewStatus === "rejected").length} tone="muted" />
         <Stat label="Similar groups to check" value={pending.length} tone={pending.length ? "warn" : undefined} />
       </div>
@@ -50,6 +50,17 @@ export function TopicReview({ initialTab, project, client, topics, prompts, stag
       <div className="mt-3">
         {tab === "final" ? (
           <>
+            <div className="mb-3">
+              <AiPanel
+                operation="topic_quality"
+                title="AI quality check"
+                description="A strict second opinion on every topic: flags weak, off-brief, too-broad or wrongly linked topics with a reason (Notes column) and moves them to “Needs review”. Approved topics keep their status."
+                projectId={pid}
+                modes={["missing_only", "full"]}
+                buttonLabel="Check quality"
+                resultHint="Filter by “Needs review” and read the Notes column."
+              />
+            </div>
             <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
               <Select aria-label="Review status filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-7 w-auto text-xs">
                 <option value="all_active">All (excluding merged originals)</option>
@@ -81,6 +92,15 @@ function Consolidation({ pid, clusters, topics, run, busy, aiEmb }: any) {
   const tById = new Map(topics.map((t: any) => [t.id, t]));
   return (
     <div className="space-y-3">
+      <AiPanel
+        operation="topic_duplicates"
+        title="AI duplicate check (recommended)"
+        description="Reads every topic and groups the ones that ask the same question in different words - the kind wording checks miss. Nothing is merged until you decide below."
+        projectId={pid}
+        modes={["full"]}
+        buttonLabel="Check for duplicates"
+        resultHint="New groups are listed below - merge, keep both or make a sub-topic."
+      />
       <div className="grid gap-3 lg:grid-cols-2">
         <Card title="1. Find similar topics" description={`Compares wording, entities and location names${aiEmb ? " (plus AI embeddings)" : ""}. Nothing is merged automatically.`}>
           <Button variant="primary" loading={busy === "consolidation.compute"} onClick={() => run("consolidation.compute", { projectId: pid }, { success: (r: any) => `${r.clustersCreated} new group(s) found. ${r.note ?? ""}`, key: "consolidation.compute" })}>

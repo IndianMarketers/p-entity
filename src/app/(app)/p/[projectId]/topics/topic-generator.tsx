@@ -46,7 +46,7 @@ export function TopicGenerator({ project, client, topics, prompts, entities, con
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Approved relationships" value={approvedRels.length} tone={approvedRels.length ? undefined : "warn"} />
         <Stat label="Topic ideas" value={active.length} hint={`${active.filter((t: any) => t.topicType === "generic").length} general · ${active.filter((t: any) => t.topicType !== "generic").length} local`} />
-        <Stat label="Approved" value={topics.filter((t: any) => t.reviewStatus === "approved_for_export").length} tone="ok" />
+        <Stat label="Approved" value={topics.filter((t: any) => t.reviewStatus === "approved_for_export" && !t.mergedIntoId).length} tone="ok" />
         <Stat label="Out of date" value={active.filter((t: any) => t.isOutdated).length} tone={active.some((t: any) => t.isOutdated) ? "warn" : undefined} hint="inputs changed after generation" />
       </div>
       {!approvedRels.length && (

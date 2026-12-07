@@ -109,7 +109,7 @@ export async function projectMetrics(ctx: Ctx, projectId: string) {
       generatedTopics: topics.filter((t) => t.source !== "consolidation").length,
       activeTopics: activeTopics.length,
       consolidatedTopics: topics.filter((t) => t.consolidationStatus === "consolidated").length,
-      approvedForExport: topics.filter((t) => t.reviewStatus === "approved_for_export").length,
+      approvedForExport: topics.filter((t) => t.reviewStatus === "approved_for_export" && !t.mergedIntoId).length,
       pendingClusters: clusters.filter((c) => c.status === "pending").length,
       outdatedTopics: activeTopics.filter((t) => t.isOutdated).length,
     },
@@ -201,7 +201,7 @@ export async function agencyDashboard(ctx: Ctx) {
   const projIds = projects.map((p) => p.id);
   const topicsByProject = projIds.length
     ? await db
-        .select({ p: s.topics.projectId, n: sql<number>`count(*)::int`, approved: sql<number>`sum(case when ${s.topics.reviewStatus} = 'approved_for_export' then 1 else 0 end)::int` })
+        .select({ p: s.topics.projectId, n: sql<number>`count(*)::int`, approved: sql<number>`sum(case when ${s.topics.reviewStatus} = 'approved_for_export' and ${s.topics.mergedIntoId} is null then 1 else 0 end)::int` })
         .from(s.topics)
         .where(and(inArray(s.topics.projectId, projIds), notInArray(s.topics.reviewStatus, ["superseded"])))
         .groupBy(s.topics.projectId)

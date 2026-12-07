@@ -300,6 +300,28 @@ export const consolidationOut = z.object({
   ),
 });
 
+export const topicDuplicatesOut = z.object({
+  groups: z.array(
+    z.object({
+      topic_ids: z.array(str).min(2),
+      kind: flexEnum(["near_duplicate", "parent_child", "shared_intent"], "shared_intent", { duplicate: "near_duplicate", same: "near_duplicate", exact_duplicate: "near_duplicate", overlap: "shared_intent", subtopic: "parent_child" }),
+      keep_topic_id: optStr,
+      reason: str.min(1),
+    }),
+  ),
+});
+
+export const topicQualityOut = z.object({
+  results: z.array(
+    z.object({
+      topic_id: str,
+      verdict: flexEnum(["good", "weak", "off_brief", "wrong_entity", "too_broad"], "weak", { ok: "good", fine: "good", poor: "weak", contrived: "weak", irrelevant: "off_brief", mislinked: "wrong_entity", broad: "too_broad" }),
+      reason: optStr,
+      better_entity: optStr,
+    }),
+  ),
+});
+
 export const intentRoutingOut = z.object({
   results: z.array(
     z.object({
@@ -331,6 +353,8 @@ export type OperationId =
   | "topic_generation"
   | "prompt_topic_association"
   | "topic_consolidation"
+  | "topic_duplicates"
+  | "topic_quality"
   | "intent_routing";
 
 export interface OperationDef {
@@ -441,13 +465,17 @@ Match the market described (country, legal system, how buying works there) and u
     id: "client_entities",
     version: "1.0.0",
     title: "Entity List Generation",
-    description: "Builds the client's complete entity list straight from the business details - no industry library needed.",
-    batched: false,
+    description: "Builds the client's complete entity list straight from the business details - no industry library needed. One area of the customer journey per AI call, so each area is covered thoroughly.",
+    batched: true,
+    maxBatch: 1,
     system: sys(
       ROLE,
-      `Build the COMPLETE list of ENTITIES for this business: every subject, object, concept or decision-making factor its customers research, compare, check, pay for or deal with on the way to buying (and while owning / using) what this business sells.
+      `Build the ENTITIES for this business in the requested AREA of the customer journey ("area"): every subject, object, concept or decision-making factor its customers research, compare, check, pay for or deal with in that area, on the way to buying (and while owning / using) what this business sells.
+- Stay inside the requested area; other areas are handled in separate calls. If the area barely applies to this business, return only the few entities that do (or none).
+- Think as the CUSTOMER, not the business owner. Include only what a customer would research, check, compare, sign, pay or ask about. Leave out the business's own back-office matters customers never deal with (its tax / payroll / employee registrations, import licences, supplier contracts, internal staff training, waste-disposal contracts).
+- A customer situation or need is an entity only if it changes which option is right (e.g. "Bone loss" for implants), not general wishes ("budget constraints", "flexible timings") - those belong in decision factors.
 - An entity is a reusable concept - NOT a keyword, NOT a blog topic, NOT a question, NOT a keyword variation.
-- First decide the entity FAMILIES (groups such as Legal & Documentation, Cost & Financing, Location & Connectivity, Product Features, Process, After-sale), then fill each family. Put the family name on every entity.
+- Group the entities into FAMILIES with short, clear names (e.g. Legal & Documentation, Cost & Financing). Reuse a family name from "existing_entities" when it fits. Put the family name on every entity.
 - Match the MARKET: the country, state and city of the projects, the local legal system and how buying works there. Use the terms customers there actually meet (for Indian real estate e.g. RERA registration, 7/12 extract, NA conversion, stamp duty, mutation). Leave out concepts that do not exist or rarely matter in that market.
 - Cover the client's actual offerings and customer types from the business profile; respect excluded subject areas and content restrictions.
 - No named places, brands, competitors or projects as entities (those are handled as location / context later).
@@ -781,6 +809,46 @@ Semantic similarity is NOT SERP overlap; never claim SERP overlap. Propose a con
     ),
     schema: consolidationOut,
     example: { results: [{ group_id: "G1", classification: "parent_child", parent_topic_id: "T0004", reasoning: "Ownership verification is one part of legal checks.", proposed_narrow_topic: "", proposed_medium_topic: "" }] },
+  },
+  topic_duplicates: {
+    id: "topic_duplicates",
+    version: "1.0.0",
+    title: "AI Duplicate Topic Check",
+    description: "Reads the whole topic list and groups topics that answer the same searcher question, even when the wording differs. Nothing is merged automatically.",
+    batched: true,
+    maxBatch: 1,
+    system: sys(
+      ROLE,
+      `Find topics in the list that a searcher would treat as the SAME question, so one article should cover them - even when the wording is different (e.g. "How much booking amount should you pay for a plot and is it refundable?" and "What is the booking amount for a Nagpur plot and is it refundable?").
+- near_duplicate: same question; one article answers both. Set keep_topic_id to the clearer, more specific one.
+- parent_child: one topic is clearly a sub-question of the other and would be a section of it. Set keep_topic_id to the PARENT.
+- shared_intent: heavily overlapping intent where a human should decide.
+- Do NOT group topics that merely share an entity or a word but ask different questions (e.g. "how to calculate stamp duty" vs "when is stamp duty paid").
+- Use only topic_id values from the list. Return an empty groups array if nothing overlaps - never invent groups.`,
+    ),
+    schema: topicDuplicatesOut,
+    example: { groups: [{ topic_ids: ["T0019", "T0086"], kind: "near_duplicate", keep_topic_id: "T0019", reason: "Both ask how much the booking amount is and whether it is refundable." }] },
+  },
+  topic_quality: {
+    id: "topic_quality",
+    version: "1.0.0",
+    title: "AI Topic Quality Check",
+    description: "Second opinion on every topic: flags weak, off-brief, too-broad or mislinked topics with a reason for the reviewer. Nothing is rejected automatically.",
+    batched: true,
+    maxBatch: 20,
+    system: sys(
+      ROLE,
+      `Act as a strict senior content strategist reviewing topic candidates before they go to the client. Judge each topic on its own:
+- good: a real question real customers of this business search for, specific, answerable in one article, correctly linked to its primary entity, within the brief.
+- weak: contrived or unlikely to be searched (e.g. "How does guard staffing affect resale potential of a gated plot?"), vague, or stitched together from two unrelated ideas.
+- off_brief: breaks the content restrictions, is about something the client does not offer, or targets the wrong audience/market.
+- wrong_entity: a good question, but the primary entity is not what it is mainly about. Put the right entity name (from "entities") in better_entity.
+- too_broad: a whole guide rather than one article.
+Every verdict other than good needs a one-sentence reason a reviewer can act on. Be honest: most good research has a few weak topics, but do not flag topics just to find something.
+Return one result per topic_id given.`,
+    ),
+    schema: topicQualityOut,
+    example: { results: [{ topic_id: "T0088", verdict: "weak", reason: "Buyers do not search for guard staffing in relation to plot resale.", better_entity: "" }] },
   },
   intent_routing: {
     id: "intent_routing",

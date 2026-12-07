@@ -24,7 +24,7 @@ import * as rel from "../../src/server/services/relationships";
 import * as tp from "../../src/server/services/topics";
 import { currentFramework } from "../../src/server/services/common";
 import { EXAMPLE_CLIENT, EXAMPLE_PROJECT, EXAMPLE_PROMPTS, EXAMPLE_SOURCES, EXAMPLE_LIBRARY, EXAMPLE_DICTIONARY } from "./inputs";
-import { LIBRARY_ADDITIONS, ENTITY_EXCLUSIONS, ENTITY_EDITS, PROFILE_EDITS, FRAMEWORK_NOTES, CANDIDATE_DECISIONS, CONTEXT_REJECTIONS, APPLICABILITY_FIXES, CONTEXT_ADDITIONS, RELATIONSHIP_REJECTIONS, TOPIC_REJECTIONS } from "./review";
+import { LIBRARY_ADDITIONS, ENTITY_EXCLUSIONS, ENTITY_EDITS, PROFILE_EDITS, FRAMEWORK_NOTES, CANDIDATE_DECISIONS, CONTEXT_REJECTIONS, APPLICABILITY_FIXES, CONTEXT_ADDITIONS, RELATIONSHIP_REJECTIONS, TOPIC_REJECTIONS, TOPIC_REWRITES, DUPLICATE_KEEP_APART, DUPLICATE_MERGE } from "./review";
 
 if (!process.env.PGLITE_DIR?.includes("example")) throw new Error("Run with PGLITE_DIR=./data/example-build so your real data is not touched.");
 process.env.JOB_RUNNER = "external";
@@ -343,6 +343,60 @@ if (!project.relationshipsApprovedAt) {
       log(`  rejected: ${t.narrowTopic}`);
     }
   }
+}
+
+/* 11. Second opinion: AI duplicate check and AI quality check, then the reviewer decides */
+{
+  const ts = await db.select().from(s.topics).where(eq(s.topics.projectId, project.id));
+  if (!ts.some((t) => t.notes.includes("AI check:"))) {
+    log("11. Quality checks");
+    await run("topic_quality", { projectId: project.id, mode: "full" });
+  }
+  // reviewer accepts the check's entity corrections and rewrites what breaks the brief
+  for (const t of await db.select().from(s.topics).where(eq(s.topics.projectId, project.id))) {
+    // entity names can contain brackets ("Floor Space Index (FSI) / Plot Ratio"): read up to the line's last ")"
+    const better = /\(better entity: (.+)\)\s*$/m.exec(t.notes)?.[1]?.trim();
+    const rewrite = TOPIC_REWRITES.find((r) => t.narrowTopic.toLowerCase().includes(r.match.toLowerCase()));
+    if (!better && !rewrite) continue;
+    try {
+      const notes = t.notes.replace(/^AI check:.*$/m, `AI check: fixed by reviewer${better ? ` (entity changed to ${better})` : " (reworded to fit the brief)"}`);
+      await tp.updateTopic(ctx, project.id, t.id, { ...(better ? { primaryEntityName: better } : {}), ...(rewrite ? { narrowTopic: rewrite.narrow } : {}), notes });
+      log(`  fixed ${t.code}: ${better ? `about ${better}` : rewrite!.narrow}`);
+    } catch (e) {
+      log(`  ${t.code}: ${(e as Error).message}`);
+    }
+  }
+  if (!(await db.select().from(s.topicClusters).where(and(eq(s.topicClusters.projectId, project.id), eq(s.topicClusters.method, "ai")))).length)
+    await run("topic_duplicates", { projectId: project.id, mode: "full" });
+  if (phase === "checks") await stop();
+  for (const c of await db.select().from(s.topicClusters).where(and(eq(s.topicClusters.projectId, project.id), eq(s.topicClusters.status, "pending")))) {
+    const members = (await db.select().from(s.topicClusterMembers).where(eq(s.topicClusterMembers.clusterId, c.id))).map((m) => m.topicId);
+    const mts = await db.select().from(s.topics).where(inArray(s.topics.id, members));
+    // a member may already have been merged by an earlier group
+    if (mts.some((t) => t.mergedIntoId || ["rejected", "superseded"].includes(t.reviewStatus))) {
+      await tp.resolveCluster(ctx, project.id, c.id, "keep_both");
+      continue;
+    }
+    const has = (words: string[]) => words.every((w) => mts.some((t) => t.narrowTopic.toLowerCase().includes(w.toLowerCase())));
+    const keepApart = DUPLICATE_KEEP_APART.some(has);
+    const forceMerge = DUPLICATE_MERGE.find((x) => has(x.topics));
+    const parent = (c.proposedTopic as { parentTopicId?: string } | null)?.parentTopicId;
+    let what = "kept apart";
+    if (forceMerge) {
+      await tp.resolveCluster(ctx, project.id, c.id, "merge", { narrowTopic: forceMerge.narrow });
+      what = "merged";
+    } else if (!keepApart && c.kind === "near_duplicate") {
+      await tp.resolveCluster(ctx, project.id, c.id, "merge");
+      what = "merged";
+    } else if (!keepApart && c.kind === "parent_child" && parent && members.length === 2) {
+      await tp.resolveCluster(ctx, project.id, c.id, "make_child", { parentId: parent, childId: members.find((m) => m !== parent) });
+      what = "sub-topic";
+    } else await tp.resolveCluster(ctx, project.id, c.id, "keep_both");
+    log(`  group ${c.code} (${c.kind}): ${what} - ${mts.map((t) => t.code).join(" + ")}`);
+  }
+  // merged topics are new rows: approve them like the rest
+  const fresh = (await db.select().from(s.topics).where(eq(s.topics.projectId, project.id))).filter((t) => !["rejected", "superseded", "approved_for_export"].includes(t.reviewStatus) && !t.mergedIntoId);
+  if (fresh.length) await tp.setTopicReview(ctx, project.id, fresh.map((t) => t.id), "approved_for_export");
 }
 
 console.log("done");

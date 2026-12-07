@@ -42,6 +42,8 @@ const OPS = [
   "topic_generation",
   "prompt_topic_association",
   "topic_consolidation",
+  "topic_duplicates",
+  "topic_quality",
   "intent_routing",
 ] as const;
 const jobInput = z.object({

@@ -20,7 +20,7 @@ import { upsertCandidate, refreshPromptStatus } from "../services/prompts";
 import { addClientEntity } from "../services/entities";
 import { setApplicability, upsertInstance, addSource, linkSource } from "../services/context";
 import { createRelationship } from "../services/relationships";
-import { createTopic, supersedeCandidates, ACTIVE_EXCLUDED } from "../services/topics";
+import { createTopic, supersedeCandidates, addTopicGroup, ACTIVE_EXCLUDED } from "../services/topics";
 import { normalizeName, textSimilarity } from "@/lib/text";
 
 export interface JobInfo {
@@ -274,13 +274,29 @@ async function clientMarket(ctx: Ctx, clientId: string, projectId: string | null
   }));
 }
 
+/**
+ * Areas of any customer journey. Entity generation runs one area per AI call: each call stays small
+ * (fits free-tier limits) and the model gives each area full attention instead of skimming a huge list.
+ */
+export const ENTITY_AREAS: Record<string, string> = {
+  offering: "The product or service itself: its types, variants, features, specifications and components.",
+  cost: "Prices, costs, fees, taxes, payment plans, financing, loans and value for money.",
+  legal: "Laws, rules, approvals, documents, certificates and contracts the customer deals with, signs or should check before buying (not the business's own back-office compliance).",
+  location: "Location, access, connectivity, surroundings, infrastructure and amenities (only if location matters for this business).",
+  process: "The steps of researching, choosing, buying, booking, onboarding or delivery, and who is involved in them.",
+  trust: "Provider choice: reputation, credentials, quality standards, reviews, guarantees, warranties and support.",
+  ownership: "After the purchase: usage, maintenance, ownership duties, resale, returns, renewals and long-term value.",
+  risk: "Risks, problems, red flags, common mistakes, disputes and alternatives customers compare against.",
+  people: "Customer types and conditions that change which option is right (personas only where they genuinely change what matters; not general wishes like low budget or convenience).",
+};
+
 /** Builds the client's whole entity list from the business details; new entities wait for review. */
 const clientEntitiesGen: Handler = {
   scope: "client",
   async listRecords(_ctx, job) {
-    return [job.clientId!];
+    return selectedOr(job, Object.keys(ENTITY_AREAS));
   },
-  async buildInput(ctx, job) {
+  async buildInput(ctx, job, recordIds) {
     const client = await loadClient(ctx, job.clientId!);
     const profile = await approvedProfile(ctx, client.id);
     if (!profile) throw badRequest("Approve the business profile first - the entity list is built from it.");
@@ -291,10 +307,11 @@ const clientEntitiesGen: Handler = {
         ["business", { name: client.name, industry: ind?.name ?? client.industryLabel, website: client.websiteUrl, primary_offerings: client.primaryOfferings, excluded_offerings: client.excludedOfferings, content_restrictions: client.contentRestrictions }],
         ["business_context_profile", profile.data],
         ["market_projects", await clientMarket(ctx, client.id, job.projectId)],
-        ["existing_entities", ents.map((e) => `${e.name} (${e.family}, ${e.status})`)],
+        ["area", recordIds.map((k) => ENTITY_AREAS[k] ?? k).join(" ")],
+        ["existing_entities", ents.filter((e) => e.status !== "merged").map((e) => `${e.name} (${e.family})`)],
         ["user_notes", String(job.params.notes ?? "")],
       ],
-      maxOutputTokens: 32000,
+      maxOutputTokens: 8000,
     };
   },
   async apply(ctx, job, output, _r, meta) {
@@ -1406,7 +1423,147 @@ const intentRouting: Handler = {
   },
 };
 
+/** Active topics with their primary entity, ordered so related topics sit next to each other. */
+async function activeTopicsByEntity(ctx: Ctx, projectId: string) {
+  const ts = (await ctx.db.select().from(s.topics).where(eq(s.topics.projectId, projectId))).filter((t) => !ACTIVE_EXCLUDED.includes(t.reviewStatus) && !t.mergedIntoId);
+  const ents = ts.length ? await ctx.db.select().from(s.clientEntities).where(inArray(s.clientEntities.id, [...new Set(ts.map((t) => t.primaryEntityId))])) : [];
+  const ent = new Map(ents.map((e) => [e.id, e]));
+  return ts
+    .map((t) => ({ t, e: ent.get(t.primaryEntityId) }))
+    .sort((a, b) => (a.e?.familyName ?? "").localeCompare(b.e?.familyName ?? "") || (a.e?.name ?? "").localeCompare(b.e?.name ?? "") || a.t.code.localeCompare(b.t.code));
+}
+
+/**
+ * Topics compared per window of DUP_WINDOW, ordered by entity family so look-alikes share a window;
+ * windows overlap by half so a pair at a window edge is still seen together.
+ */
+// small enough that the model can compare every pair carefully and still answer inside free-tier limits
+const DUP_WINDOW = 50;
+function dupWindows(n: number) {
+  if (n <= DUP_WINDOW) return n >= 2 ? [[0, n]] : [];
+  const out: number[][] = [];
+  for (let start = 0; start < n; start += DUP_WINDOW / 2) {
+    out.push([start, Math.min(n, start + DUP_WINDOW)]);
+    if (start + DUP_WINDOW >= n) break;
+  }
+  return out;
+}
+
+const topicDuplicates: Handler = {
+  scope: "project",
+  async listRecords(ctx, job) {
+    const n = (await activeTopicsByEntity(ctx, job.projectId!)).length;
+    return dupWindows(n).map(([a, b]) => `window:${a}-${b}`);
+  },
+  async buildInput(ctx, job, recordIds) {
+    const { summary } = await projectContextSummary(ctx, job.projectId!);
+    const all = await activeTopicsByEntity(ctx, job.projectId!);
+    const [a, b] = recordIds[0].replace("window:", "").split("-").map(Number);
+    return {
+      sections: [
+        ["project", { client: summary.client, project: summary.project, city: summary.city, country: summary.country }],
+        ["topics", all.slice(a, b).map(({ t, e }) => ({ id: t.code, topic: t.narrowTopic, entity: e?.name ?? "" }))],
+      ],
+      maxOutputTokens: 8000,
+    };
+  },
+  async apply(ctx, job, output) {
+    const v = validate(ops.topicDuplicatesOut, output);
+    const all = await activeTopicsByEntity(ctx, job.projectId!);
+    const byCode = new Map(all.map(({ t }) => [t.code.toUpperCase(), t]));
+    let ok = 0,
+      failed = 0;
+    const messages: string[] = [];
+    for (const g of v.groups) {
+      const members = [...new Set(g.topic_ids.map((c) => byCode.get(c.toUpperCase())).filter(Boolean))] as Array<typeof s.topics.$inferSelect>;
+      if (members.length < 2) {
+        failed++;
+        messages.push(`Group skipped - unknown or inactive topics: ${g.topic_ids.join(", ")}`);
+        continue;
+      }
+      const keep = byCode.get(g.keep_topic_id.toUpperCase()) ?? members[0];
+      const added = await addTopicGroup(ctx, job.projectId!, { kind: g.kind, members: members.map((m) => m.id), keep, reasoning: `AI: ${g.reason}` });
+      if (added) ok++;
+    }
+    return { ok, failed, messages };
+  },
+};
+
+const QUALITY_MARK = "AI check:";
+const topicQuality: Handler = {
+  scope: "project",
+  async listRecords(ctx, job) {
+    const all = await activeTopicsByEntity(ctx, job.projectId!);
+    let ids = all.map(({ t }) => t.id);
+    if (job.mode === "missing_only") ids = all.filter(({ t }) => !t.notes.includes(QUALITY_MARK)).map(({ t }) => t.id);
+    return selectedOr(job, ids);
+  },
+  async buildInput(ctx, job, recordIds) {
+    const { summary, client } = await projectContextSummary(ctx, job.projectId!);
+    const ts = await ctx.db.select().from(s.topics).where(inArray(s.topics.id, recordIds));
+    const te = await ctx.db.select().from(s.topicEntities).where(inArray(s.topicEntities.topicId, recordIds));
+    const ents = await ctx.db.select().from(s.clientEntities).where(inArray(s.clientEntities.id, [...new Set([...ts.map((t) => t.primaryEntityId), ...te.map((x) => x.clientEntityId)])]));
+    const ent = new Map(ents.map((e) => [e.id, e]));
+    const approved = await approvedEntities(ctx.db, client.id);
+    return {
+      sections: [
+        ["business_and_project", summary],
+        ["entities", approved.map((e) => e.name)],
+        [
+          "topics",
+          ts
+            .sort((a, b) => a.code.localeCompare(b.code))
+            .map((t) => ({
+              id: t.code,
+              topic: t.narrowTopic,
+              section_of: t.mediumTopic,
+              primary_entity: `${ent.get(t.primaryEntityId)?.name ?? ""}: ${(ent.get(t.primaryEntityId)?.definition ?? "").slice(0, 140)}`,
+              other_entities: te.filter((x) => x.topicId === t.id && x.clientEntityId !== t.primaryEntityId).map((x) => ent.get(x.clientEntityId)?.name ?? ""),
+              intent: t.searchIntent,
+            })),
+        ],
+      ],
+    };
+  },
+  async apply(ctx, job, output, recordIds) {
+    const v = validate(ops.topicQualityOut, output);
+    const ts = await ctx.db.select().from(s.topics).where(inArray(s.topics.id, recordIds));
+    const byCode = new Map(ts.map((t) => [t.code.toUpperCase(), t]));
+    let ok = 0,
+      failed = 0,
+      flagged = 0,
+      flaggedApproved = 0;
+    for (const r of v.results) {
+      const t = byCode.get(r.topic_id.toUpperCase());
+      if (!t) {
+        failed++;
+        continue;
+      }
+      const kept = t.notes
+        .split("\n")
+        .filter((l) => !l.startsWith(QUALITY_MARK))
+        .join("\n")
+        .trim();
+      const line = r.verdict === "good" ? `${QUALITY_MARK} ok` : `${QUALITY_MARK} ${r.verdict.replace(/_/g, " ")} - ${r.reason || "no reason given"}${r.better_entity ? ` (better entity: ${r.better_entity})` : ""}`;
+      const set: Partial<typeof s.topics.$inferInsert> = { notes: [kept, line].filter(Boolean).join("\n"), updatedAt: new Date() };
+      if (r.verdict !== "good") {
+        flagged++;
+        // reviewed decisions are never changed: approved topics only get the note
+        if (t.reviewStatus === "candidate") set.reviewStatus = "needs_review";
+        else if (t.reviewStatus === "approved_for_export") flaggedApproved++;
+      }
+      await ctx.db.update(s.topics).set(set).where(eq(s.topics.id, t.id));
+      await ctx.db.insert(s.topicReviewHistory).values({ topicId: t.id, action: "ai_quality_check", snapshot: { verdict: r.verdict, reason: r.reason, better_entity: r.better_entity }, changedBy: ctx.userId });
+      ok++;
+    }
+    const messages = flagged ? [`${flagged} topic(s) flagged - see the Notes column${flaggedApproved ? `; ${flaggedApproved} of them were already approved and keep their status` : ""}.`] : [];
+    return { ok, failed, messages };
+  },
+};
+
 export const HANDLERS: Record<OperationId, Handler> = {
+  topic_duplicates: topicDuplicates,
+  topic_quality: topicQuality,
   business_context: businessContext,
   entity_families: entityFamilies,
   entity_library: entityLibrary,

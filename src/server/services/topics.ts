@@ -136,10 +136,30 @@ async function loadTopic(ctx: Ctx, projectId: string, id: string) {
   return t;
 }
 
-export async function updateTopic(ctx: Ctx, projectId: string, id: string, patch: Partial<TopicInput> & { reviewStatus?: string; consolidationStatus?: string }) {
+export async function updateTopic(ctx: Ctx, projectId: string, id: string, patch: Partial<TopicInput> & { reviewStatus?: string; consolidationStatus?: string; primaryEntityName?: string }) {
   const { client } = await loadProject(ctx, projectId, true);
   const t = await loadTopic(ctx, projectId, id);
   const set: Partial<typeof s.topics.$inferInsert> = { updatedAt: new Date(), version: t.version + 1 };
+  // change what the topic is mainly about (by id, or by entity name as typed in the edit form)
+  let newPrimary: string | null = null;
+  if (patch.primaryEntityId && patch.primaryEntityId !== t.primaryEntityId) newPrimary = patch.primaryEntityId;
+  else if (patch.primaryEntityName?.trim()) {
+    const want = normalizeText(patch.primaryEntityName);
+    const ents = await ctx.db.select().from(s.clientEntities).where(and(eq(s.clientEntities.clientId, client.id), eq(s.clientEntities.status, "approved")));
+    const e = ents.find((x) => normalizeText(x.name) === want);
+    if (!e) throw badRequest(`"${patch.primaryEntityName}" is not an approved entity of this client - check the spelling on the Entities page.`);
+    if (e.id !== t.primaryEntityId) newPrimary = e.id;
+  }
+  if (newPrimary) {
+    const [e] = await ctx.db.select().from(s.clientEntities).where(and(eq(s.clientEntities.id, newPrimary), eq(s.clientEntities.clientId, client.id)));
+    if (!e || e.status !== "approved") throw badRequest("The primary entity must be an approved entity of this client.");
+    set.primaryEntityId = newPrimary;
+    await ctx.db.delete(s.topicEntities).where(and(eq(s.topicEntities.topicId, id), inArray(s.topicEntities.clientEntityId, [t.primaryEntityId, newPrimary])));
+    await ctx.db.insert(s.topicEntities).values({ topicId: id, clientEntityId: newPrimary, role: "primary" });
+    // the old primary stays linked as supporting
+    await ctx.db.insert(s.topicEntities).values({ topicId: id, clientEntityId: t.primaryEntityId, role: "supporting" }).onConflictDoNothing();
+    set.signature = topicSignature(newPrimary, patch.narrowTopic ?? t.narrowTopic, patch.topicType ?? t.topicType);
+  }
   for (const k of ["broadTopic", "mediumTopic", "narrowTopic", "attribute", "buyerStage", "contentGenre", "anchorConcept", "reason", "notes", "targetUrl"] as const)
     if (patch[k] !== undefined) (set as Record<string, unknown>)[k] = patch[k];
   if (patch.searchIntent !== undefined) set.searchIntent = INTENTS.includes(patch.searchIntent as never) ? patch.searchIntent : t.searchIntent;
@@ -159,7 +179,7 @@ export async function updateTopic(ctx: Ctx, projectId: string, id: string, patch
     await ctx.db.delete(s.topicEntities).where(and(eq(s.topicEntities.topicId, id), eq(s.topicEntities.role, "supporting")));
     for (const e of sup) await ctx.db.insert(s.topicEntities).values({ topicId: id, clientEntityId: e, role: "supporting" });
   }
-  if (patch.narrowTopic || patch.topicType) set.signature = topicSignature(t.primaryEntityId, patch.narrowTopic ?? t.narrowTopic, patch.topicType ?? t.topicType);
+  if (!newPrimary && (patch.narrowTopic || patch.topicType)) set.signature = topicSignature(t.primaryEntityId, patch.narrowTopic ?? t.narrowTopic, patch.topicType ?? t.topicType);
   if (patch.targetUrl) await ctx.db.insert(s.topicTargetPages).values({ topicId: id, url: patch.targetUrl, isPrimary: true, anchorConcept: patch.anchorConcept ?? t.anchorConcept }).onConflictDoNothing();
   await ctx.db.update(s.topics).set(set).where(eq(s.topics.id, id));
   await history(ctx, id, "edited");
@@ -401,6 +421,38 @@ export async function computeClusters(ctx: Ctx, projectId: string, opts: Consoli
     created++;
   }
   return { compared: ts.length, clustersCreated: created, method: opts.embeddings ? "embedding+lexical" : "lexical+entity-overlap" };
+}
+
+/**
+ * Adds one group of look-alike topics for the reviewer (used by the AI duplicate check).
+ * Returns false when a group with exactly these topics already exists.
+ */
+export async function addTopicGroup(ctx: Ctx, projectId: string, g: { kind: string; members: string[]; keep: Topic; reasoning: string }) {
+  const existing = await ctx.db.select({ id: s.topicClusters.id }).from(s.topicClusters).where(eq(s.topicClusters.projectId, projectId));
+  const mem = existing.length ? await ctx.db.select().from(s.topicClusterMembers).where(inArray(s.topicClusterMembers.clusterId, existing.map((c) => c.id))) : [];
+  const key = [...g.members].sort().join("|");
+  const keys = new Set(existing.map((c) => mem.filter((m) => m.clusterId === c.id).map((m) => m.topicId).sort().join("|")));
+  if (keys.has(key)) return false;
+  const n = await nextCodeNumber(ctx.db, s.topicClusters, s.topicClusters.code, s.topicClusters.projectId, projectId, "G");
+  const [c] = await ctx.db
+    .insert(s.topicClusters)
+    .values({
+      projectId,
+      code: code("G", n, 4),
+      kind: g.kind,
+      similarity: 1,
+      method: "ai",
+      reasoning: g.reasoning,
+      proposedTopic: { narrowTopic: g.keep.narrowTopic, mediumTopic: g.keep.mediumTopic, ...(g.kind === "parent_child" ? { parentTopicId: g.keep.id } : {}) },
+    })
+    .returning();
+  await ctx.db.insert(s.topicClusterMembers).values(g.members.map((topicId) => ({ clusterId: c.id, topicId })));
+  const status = g.kind === "near_duplicate" ? "potential_duplicate" : g.kind === "parent_child" ? "parent_topic" : "potential_merge";
+  await ctx.db
+    .update(s.topics)
+    .set({ consolidationStatus: status })
+    .where(and(inArray(s.topics.id, g.members), inArray(s.topics.consolidationStatus, ["unique_candidate", "requires_manual_serp_validation"])));
+  return true;
 }
 
 export async function listClusters(ctx: Ctx, projectId: string) {

@@ -133,3 +133,23 @@ export const TOPIC_REJECTIONS: string[] = ["guaranteed return", "assured return"
   "booking amount for a nagpur plot and is it refundable", // = "How much booking amount should you pay for a plot and is it refundable?"
   "how down payment and emi options differ", // = "What is the difference between a plot loan and a home loan?"
 ];
+/** Topics the AI quality check flagged as off-brief, reworded by the reviewer. */
+export const TOPIC_REWRITES: Array<{ match: string; narrow: string }> = [
+  // asked for an "expected appreciation rate" - reads like a return promise, which the client's brief forbids
+  { match: "expected market appreciation rate", narrow: "What drives residential plot prices near the Samruddhi Mahamarg in Nagpur?" },
+];
+
+/**
+ * Reviewer decisions on the AI duplicate check, matched by the topics in a group (narrow-topic text).
+ * Default: same question -> merge, sub-question -> sub-topic, shared theme -> keep apart.
+ */
+export const DUPLICATE_KEEP_APART: string[][] = [
+  // FSI basics vs the local maximum - different searches, both worth an article
+  ["what is fsi and how does it determine", "maximum fsi allowed"],
+  // registering the deed and transferring ownership are separate steps people search separately
+  ["register a plot sale deed", "transfer of ownership"],
+];
+/** Groups the AI called "shared theme" that are really one question: merged under the given title. */
+export const DUPLICATE_MERGE: Array<{ topics: string[]; narrow: string }> = [
+  { topics: ["water supply scheme", "water and electricity availability"], narrow: "How to check water and electricity supply before buying a plot in Nagpur" },
+];
