@@ -318,6 +318,7 @@ export type OperationId =
   | "business_context"
   | "entity_families"
   | "entity_library"
+  | "client_entities"
   | "attribute_generation"
   | "entity_dedup"
   | "decision_variables"
@@ -425,6 +426,42 @@ Match the market described (country, legal system, how buying works there) and u
         {
           name: "Property Title",
           family: "Property Documentation",
+          definition: "The legal evidence of ownership rights over a property.",
+          attributes: ["Clarity", "Chain of ownership", "Verification"],
+          aliases: ["Title deed"],
+          level: "generic",
+          applicability_type: "universal",
+          is_audience_concept: false,
+          parent: "",
+        },
+      ],
+    },
+  },
+  client_entities: {
+    id: "client_entities",
+    version: "1.0.0",
+    title: "Entity List Generation",
+    description: "Builds the client's complete entity list straight from the business details - no industry library needed.",
+    batched: false,
+    system: sys(
+      ROLE,
+      `Build the COMPLETE list of ENTITIES for this business: every subject, object, concept or decision-making factor its customers research, compare, check, pay for or deal with on the way to buying (and while owning / using) what this business sells.
+- An entity is a reusable concept - NOT a keyword, NOT a blog topic, NOT a question, NOT a keyword variation.
+- First decide the entity FAMILIES (groups such as Legal & Documentation, Cost & Financing, Location & Connectivity, Product Features, Process, After-sale), then fill each family. Put the family name on every entity.
+- Match the MARKET: the country, state and city of the projects, the local legal system and how buying works there. Use the terms customers there actually meet (for Indian real estate e.g. RERA registration, 7/12 extract, NA conversion, stamp duty, mutation). Leave out concepts that do not exist or rarely matter in that market.
+- Cover the client's actual offerings and customer types from the business profile; respect excluded subject areas and content restrictions.
+- No named places, brands, competitors or projects as entities (those are handled as location / context later).
+- Attributes describe an entity (e.g. Plot -> size, price, frontage, facing, road access); do not list attributes as separate entities unless they are a concept customers look at on their own.
+- Buyer personas only if clearly relevant; set is_audience_concept=true for them.
+- Skip anything already in "existing_entities".
+- There is NO maximum: return EVERY material concept, however many that is - completeness matters. There is also no minimum: never pad. Every entity gets a precise one-sentence definition.`,
+    ),
+    schema: entityLibraryOut,
+    example: {
+      entities: [
+        {
+          name: "Property Title",
+          family: "Legal & Documentation",
           definition: "The legal evidence of ownership rights over a property.",
           attributes: ["Clarity", "Chain of ownership", "Verification"],
           aliases: ["Title deed"],

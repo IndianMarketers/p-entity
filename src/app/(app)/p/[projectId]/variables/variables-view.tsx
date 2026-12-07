@@ -42,7 +42,7 @@ export function VariablesView({ client, state, profileApproved, templates }: { c
         <AiPanel
           operation="decision_variables"
           title="Suggest factors with AI"
-          description="Proposes 8-12 distinct factors with weights as a draft you can edit."
+          description="Proposes the factors buyers actually weigh, with weights, as a draft you can edit."
           clientId={cid}
           modes={["full"]}
           disabledReason={!profileApproved ? "Approve the client's Business Context Profile first." : draft ? "A draft already exists - edit or delete it first." : undefined}

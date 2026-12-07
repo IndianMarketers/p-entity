@@ -17,6 +17,7 @@ import { saveProfileDraft, approvedProfile } from "../services/clients";
 import { addMasterEntities, getOrCreateFamily, loadLibraryVersion, requireDraft } from "../services/libraries";
 import { createDraftVersion, recalcEntity } from "../services/weighting";
 import { upsertCandidate, refreshPromptStatus } from "../services/prompts";
+import { addClientEntity } from "../services/entities";
 import { setApplicability, upsertInstance, addSource, linkSource } from "../services/context";
 import { createRelationship } from "../services/relationships";
 import { createTopic, supersedeCandidates, ACTIVE_EXCLUDED } from "../services/topics";
@@ -249,6 +250,82 @@ const entityLibrary: Handler = {
   },
 };
 
+/**
+ * Where the client sells: the project the user is in (when started from a project page) or all of the
+ * client's projects. Entities and decision factors depend on the market (country, legal system), so the
+ * prompt follows whichever business and project the user is working on.
+ */
+async function clientMarket(ctx: Ctx, clientId: string, projectId: string | null) {
+  const rows = projectId
+    ? await ctx.db.select().from(s.projects).where(and(eq(s.projects.id, projectId), eq(s.projects.clientId, clientId)))
+    : await ctx.db.select().from(s.projects).where(eq(s.projects.clientId, clientId));
+  return rows.map((p) => ({
+    project: p.name,
+    type: p.projectType,
+    country: p.country,
+    state: p.state,
+    city: p.city,
+    locality: p.locality,
+    product_category: p.productCategory,
+    service_category: p.serviceCategory,
+    audience: p.audienceType,
+    use_case: p.useCase,
+    description: p.description,
+  }));
+}
+
+/** Builds the client's whole entity list from the business details; new entities wait for review. */
+const clientEntitiesGen: Handler = {
+  scope: "client",
+  async listRecords(_ctx, job) {
+    return [job.clientId!];
+  },
+  async buildInput(ctx, job) {
+    const client = await loadClient(ctx, job.clientId!);
+    const profile = await approvedProfile(ctx, client.id);
+    if (!profile) throw badRequest("Approve the business profile first - the entity list is built from it.");
+    const ind = client.industryId ? (await ctx.db.select().from(s.industries).where(eq(s.industries.id, client.industryId)))[0] : null;
+    const ents = await ctx.db.select({ name: s.clientEntities.name, family: s.clientEntities.familyName, status: s.clientEntities.status }).from(s.clientEntities).where(eq(s.clientEntities.clientId, client.id));
+    return {
+      sections: [
+        ["business", { name: client.name, industry: ind?.name ?? client.industryLabel, website: client.websiteUrl, primary_offerings: client.primaryOfferings, excluded_offerings: client.excludedOfferings, content_restrictions: client.contentRestrictions }],
+        ["business_context_profile", profile.data],
+        ["market_projects", await clientMarket(ctx, client.id, job.projectId)],
+        ["existing_entities", ents.map((e) => `${e.name} (${e.family}, ${e.status})`)],
+        ["user_notes", String(job.params.notes ?? "")],
+      ],
+      maxOutputTokens: 32000,
+    };
+  },
+  async apply(ctx, job, output, _r, meta) {
+    const v = validate(ops.entityLibraryOut, output);
+    // anything already there - including entities the user excluded or rejected - is never re-added
+    const have = new Set((await ctx.db.select({ name: s.clientEntities.name }).from(s.clientEntities).where(eq(s.clientEntities.clientId, job.clientId!))).map((e) => normalizeName(e.name)));
+    let ok = 0;
+    let skipped = 0;
+    for (const e of v.entities) {
+      const nn = normalizeName(e.name);
+      if (!nn || have.has(nn)) {
+        skipped++;
+        continue;
+      }
+      have.add(nn);
+      await addClientEntity(ctx, job.clientId!, {
+        name: e.name,
+        familyName: e.family,
+        definition: e.definition,
+        attributes: e.attributes,
+        aliases: e.aliases,
+        level: e.level,
+        isAudienceConcept: e.is_audience_concept,
+        source: meta.source,
+      });
+      ok++;
+    }
+    return { ok, failed: 0, messages: skipped ? [`${skipped} already in the list - skipped.`] : [] };
+  },
+};
+
 const attributeGeneration: Handler = {
   scope: "client",
   async listRecords(ctx, job) {
@@ -361,7 +438,14 @@ const decisionVariables: Handler = {
     const profile = await approvedProfile(ctx, client.id);
     if (!profile) throw badRequest("Approve the Business Context Profile before generating a decision framework.");
     const ind = client.industryId ? (await ctx.db.select().from(s.industries).where(eq(s.industries.id, client.industryId)))[0] : null;
-    return { sections: [["industry", ind?.name ?? client.industryLabel], ["business_context_profile", profile.data], ["user_notes", String(job.params.notes ?? "")]] };
+    return {
+      sections: [
+        ["industry", ind?.name ?? client.industryLabel],
+        ["business_context_profile", profile.data],
+        ["market_projects", await clientMarket(ctx, client.id, job.projectId)],
+        ["user_notes", String(job.params.notes ?? "")],
+      ],
+    };
   },
   async apply(ctx, job, output, _r, meta) {
     const v = validate(ops.decisionVariablesOut, output);
@@ -1326,6 +1410,7 @@ export const HANDLERS: Record<OperationId, Handler> = {
   business_context: businessContext,
   entity_families: entityFamilies,
   entity_library: entityLibrary,
+  client_entities: clientEntitiesGen,
   attribute_generation: attributeGeneration,
   entity_dedup: entityDedup,
   decision_variables: decisionVariables,

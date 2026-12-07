@@ -85,6 +85,7 @@ export function ClientDetail(props: {
             />
             {approved && !draft && <Notice tone="ok">Profile v{approved.version} approved {new Date(approved.approvedAt!).toLocaleDateString()}. Editing creates a new draft version.</Notice>}
             <ProfileEditor key={(draft ?? approved)?.id ?? "new"} clientId={client.id} fields={props.profileFields} profile={draft ?? approved ?? null} isDraft={!!draft || !approved} />
+            <BuildFromProfile clientId={client.id} projectId={active && active.clientId === client.id ? active.projectId : null} projectName={active && active.clientId === client.id ? active.projectName : null} approved={!!approved} entityCount={props.entities.length} />
             {props.profiles.length > 0 && (
               <Card title="Profile versions">
                 <ul className="space-y-1 text-xs">
@@ -145,6 +146,40 @@ export function ClientDetail(props: {
         />
       </Dialog>
     </>
+  );
+}
+
+/** After the profile is approved: let AI build the entity list and the decision factors from it. */
+function BuildFromProfile({ clientId, projectId, projectName, approved, entityCount }: { clientId: string; projectId: string | null; projectName: string | null; approved: boolean; entityCount: number }) {
+  const notYet = approved ? undefined : "Approve the business profile above first - everything below is built from it.";
+  return (
+    <Card
+      title="Next: let AI build the entities and decision factors"
+      description={`Built from this business profile${projectName ? ` and the ${projectName} project` : " and the client's projects"} - no industry library needed. Everything arrives as a draft for you to review. No API key or quota left? Use “Copy prompt / paste answer” with ChatGPT, Gemini or Claude.`}
+    >
+      <div className="grid gap-3 lg:grid-cols-2">
+        <AiPanel
+          operation="client_entities"
+          title="1. Generate all entities"
+          description={entityCount ? `${entityCount} entities already - running again only adds missing ones.` : "Every concept customers check before buying: documents, costs, location, process…"}
+          clientId={clientId}
+          projectId={projectId}
+          modes={["full"]}
+          disabledReason={notYet}
+          resultHint="Review them in step 2, Entities."
+        />
+        <AiPanel
+          operation="decision_variables"
+          title="2. Generate decision factors"
+          description="What buyers weigh when deciding, with % weights that total 100."
+          clientId={clientId}
+          projectId={projectId}
+          modes={["full"]}
+          disabledReason={notYet}
+          resultHint="Review and approve them in step 3, Decision factors."
+        />
+      </div>
+    </Card>
   );
 }
 

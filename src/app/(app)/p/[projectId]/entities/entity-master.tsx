@@ -74,9 +74,20 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
         </div>
       ))}
       {entities.length === 0 && (
-        <Notice tone="info">
-          No entities yet. <Link className="font-medium underline" href={`/clients/${cid}?tab=entityset`}>Get entities from a library</Link>, or use More → import / add.
-        </Notice>
+        <div className="mb-3 space-y-2">
+          <AiPanel
+            operation="client_entities"
+            title="Generate all entities with AI"
+            description={`Builds the full list from ${client.name}'s business profile and the ${project.name} project. Everything arrives as “waiting for review”.`}
+            clientId={cid}
+            projectId={project.id}
+            modes={["full"]}
+            resultHint="They are in the Entities table below, waiting for review."
+          />
+          <p className="text-[11px] text-slate-500">
+            Or <Link className="underline" href={`/clients/${cid}?tab=entityset`}>copy them from an industry library</Link>, or use More → import / add.
+          </p>
+        </div>
       )}
       <Tabs
         value={tab}
@@ -245,6 +256,7 @@ export function EntityMaster({ client, project, entities, suggestions, reconcile
         )}
         {tab === "ai" && (
           <div className="grid gap-3 lg:grid-cols-2">
+            <AiPanel operation="client_entities" title="Find missing entities" description={`Checks ${client.name}'s business profile and the ${project.name} project for concepts not in the list yet. Only adds new ones, for your review.`} clientId={cid} projectId={project.id} modes={["full"]} buttonLabel="Find" resultHint="New ones are in the Entities tab, waiting for review." />
             <AiPanel operation="attribute_generation" title="Suggest attributes" description="Adds suggested attributes (size, price…) for you to approve in “Suggested attributes”." clientId={cid} modes={["missing_only", "full", "selected"]} selectedIds={selected} buttonLabel="Suggest" resultHint="Open the “Suggested attributes” tab to approve or reject them." />
             <AiPanel operation="entity_dedup" title="Find duplicates" description="Suggests merges or removals. Nothing changes until you accept in “Suggested merges”." clientId={cid} modes={["full"]} buttonLabel="Check" resultHint="Open the “Suggested merges” tab to accept or reject them." />
           </div>

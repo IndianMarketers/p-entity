@@ -29,6 +29,7 @@ const OPS = [
   "business_context",
   "entity_families",
   "entity_library",
+  "client_entities",
   "attribute_generation",
   "entity_dedup",
   "decision_variables",

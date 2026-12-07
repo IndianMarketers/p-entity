@@ -170,7 +170,7 @@ export function AiPanel({
               <Sparkles className="h-3.5 w-3.5" /> {active ? "Running…" : buttonLabel}
             </Button>
             <Button size="sm" variant="ghost" disabled={!!blocked} onClick={() => setManualOpen(true)} title="Copy the prompt into another AI chat and paste the answer back">
-              <ClipboardPaste className="h-3.5 w-3.5" /> Paste result
+              <ClipboardPaste className="h-3.5 w-3.5" /> Copy prompt / paste answer
             </Button>
           </>
         ) : (
