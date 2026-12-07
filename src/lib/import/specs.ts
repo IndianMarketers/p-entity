@@ -8,6 +8,8 @@ export interface ImportField {
   required?: boolean;
   aliases: string[];
   help?: string;
+  /** sample value used in the downloadable template */
+  example?: string;
 }
 
 export interface ImportSpec {
@@ -29,144 +31,123 @@ export type ImportKind =
   | "topics"
   | "exclusions";
 
+/**
+ * Kept deliberately short: only the columns a person actually needs to fill in. Everything else
+ * (IDs, types, levels, review fields) is worked out by the app or the AI steps afterwards.
+ * Lists inside a cell are separated by ; , or |
+ */
 export const IMPORT_SPECS: Record<ImportKind, ImportSpec> = {
   prompts: {
     kind: "prompts",
     title: "Keywords & prompts",
     scope: "project",
-    description: "Every row is preserved with its exact wording. Duplicates are flagged, never silently removed.",
+    description: "One question per row, kept word for word. Only Prompt is required.",
     fields: [
-      { key: "keyword", label: "Keyword", aliases: ["keyword", "kw", "keywords", "search term", "query", "focus keyword"] },
-      { key: "prompt", label: "Prompt", required: true, aliases: ["prompt", "prompts", "ai prompt", "question", "exact prompt", "user prompt"] },
-      { key: "location", label: "Location", aliases: ["location", "city", "geo", "market", "region"] },
-      { key: "promptType", label: "Prompt type", aliases: ["prompt type", "type", "category"], help: "Target / Generic / Unknown" },
-      { key: "source", label: "Source", aliases: ["source", "origin"] },
-      { key: "targetUrl", label: "Target URL", aliases: ["target url", "url", "landing page", "target page", "page url"] },
-      { key: "persona", label: "Persona", aliases: ["persona", "audience", "buyer persona"] },
-      { key: "notes", label: "Notes", aliases: ["notes", "note", "comments", "remarks"] },
+      { key: "prompt", label: "Prompt", required: true, example: "What is the price of a plot in Nagpur Marina?", aliases: ["prompt", "prompts", "ai prompt", "question", "exact prompt", "user prompt"] },
+      { key: "keyword", label: "Keyword", example: "nagpur plot price", aliases: ["keyword", "kw", "keywords", "search term", "query", "focus keyword"] },
+      { key: "location", label: "Location", example: "Nagpur", aliases: ["location", "city", "geo", "market", "region"] },
     ],
   },
   master_entities: {
     kind: "master_entities",
-    title: "Master entity library",
+    title: "Industry library",
     scope: "library",
-    description: "Imports into a draft library version. Original IDs are preserved as entity codes.",
+    description: "One concept per row. Only Entity name is required; the AI can fill in the rest later.",
     fields: [
-      { key: "code", label: "Entity ID", aliases: ["entity id", "id", "entity code", "code", "eid", "s no", "sr no", "#"] },
-      { key: "name", label: "Entity name", required: true, aliases: ["entity", "entity name", "name", "concept"] },
-      { key: "family", label: "Entity family", aliases: ["family", "entity family", "category", "group", "cluster", "entity category"] },
-      { key: "definition", label: "Definition", aliases: ["definition", "description", "meaning", "entity definition"] },
-      { key: "attributes", label: "Attributes", aliases: ["attributes", "attribute", "properties", "entity attributes"], help: "Separated by ; , or |" },
-      { key: "aliases", label: "Aliases / synonyms", aliases: ["aliases", "synonyms", "alias", "alternate names"] },
-      { key: "parent", label: "Parent entity", aliases: ["parent", "parent entity", "parent id"] },
-      { key: "level", label: "Entity level", aliases: ["level", "entity level"] },
-      { key: "role", label: "Entity role", aliases: ["role", "entity role", "type", "entity type"] },
-      { key: "applicability", label: "Applicability type", aliases: ["applicability", "applicability type"] },
+      { key: "name", label: "Entity name", required: true, example: "RERA Registration", aliases: ["entity", "entity name", "name", "concept"] },
+      { key: "family", label: "Family", example: "Legal and Approvals", aliases: ["family", "entity family", "category", "group", "cluster", "entity category"] },
+      { key: "definition", label: "Definition", example: "State registration a project needs before it can be sold.", aliases: ["definition", "description", "meaning", "entity definition"] },
+      { key: "attributes", label: "Attributes", example: "registration number; validity; project name", aliases: ["attributes", "attribute", "properties", "entity attributes"], help: "Separated by ; , or |" },
     ],
   },
   approved_entities: {
     kind: "approved_entities",
     title: "Approved client entities",
     scope: "client",
-    description: "Marks matching entities (by ID or name) as approved in the client set; unmatched rows are added as manual entities pending review.",
+    description: "Names that match the client set are approved; new names are added for review.",
     fields: [
-      { key: "code", label: "Entity ID", aliases: ["entity id", "id", "code", "eid"] },
-      { key: "name", label: "Entity name", required: true, aliases: ["entity", "entity name", "name"] },
-      { key: "family", label: "Entity family", aliases: ["family", "entity family", "category"] },
-      { key: "definition", label: "Definition", aliases: ["definition", "description"] },
-      { key: "attributes", label: "Attributes", aliases: ["attributes", "attribute"] },
-      { key: "status", label: "Status", aliases: ["status", "approved", "decision", "review status"], help: "approved / excluded / pending" },
+      { key: "name", label: "Entity name", required: true, example: "RERA Registration", aliases: ["entity", "entity name", "name"] },
+      { key: "status", label: "Status", example: "approved", aliases: ["status", "approved", "decision", "review status"], help: "approved / excluded (blank = approved)" },
     ],
   },
   exclusions: {
     kind: "exclusions",
     title: "Entity exclusion list",
     scope: "client",
-    description: "Excludes entities by original ID (preferred) or name. Unmatched IDs are reported, never invented.",
+    description: "Entities to leave out for this client. Names that do not match are reported.",
     fields: [
-      { key: "code", label: "Entity ID", aliases: ["entity id", "id", "code", "eid"] },
-      { key: "name", label: "Entity name", aliases: ["entity", "entity name", "name"] },
-      { key: "reason", label: "Reason", aliases: ["reason", "notes", "comment"] },
+      { key: "name", label: "Entity name", required: true, example: "Escrow Account", aliases: ["entity", "entity name", "name", "entity id", "id", "code"] },
+      { key: "reason", label: "Reason", example: "Not used in Indian plot sales", aliases: ["reason", "notes", "comment"] },
     ],
   },
   variables: {
     kind: "variables",
-    title: "Decision variable framework",
+    title: "Decision factors",
     scope: "client",
-    description: "Creates a new draft framework version. Weights must total exactly 100% before approval.",
+    description: "One buying factor per row. Weights must add up to 100.",
     fields: [
-      { key: "code", label: "Variable ID", aliases: ["variable id", "id", "code", "vid", "variable code"] },
-      { key: "name", label: "Variable name", required: true, aliases: ["variable", "variable name", "name", "decision variable"] },
-      { key: "weight", label: "Weight %", required: true, aliases: ["weight", "weight %", "weightage", "percentage", "%", "fixed weight"] },
-      { key: "definition", label: "Definition", aliases: ["definition", "description"] },
-      { key: "inclusion", label: "Inclusion criteria", aliases: ["inclusion", "inclusion criteria", "include"] },
-      { key: "exclusion", label: "Exclusion criteria", aliases: ["exclusion", "exclusion criteria", "exclude"] },
-      { key: "examples", label: "Examples", aliases: ["examples", "example"] },
-      { key: "reason", label: "Weight reason", aliases: ["reason", "weight reason", "rationale"] },
+      { key: "name", label: "Factor", required: true, example: "Legal Title Safety", aliases: ["factor", "variable", "variable name", "name", "decision variable", "decision factor"] },
+      { key: "weight", label: "Weight %", required: true, example: "20", aliases: ["weight", "weight %", "weightage", "percentage", "%", "fixed weight"] },
+      { key: "definition", label: "Definition", example: "Is the land title clear and the plot legally safe to buy?", aliases: ["definition", "description"] },
     ],
   },
   weightings: {
     kind: "weightings",
-    title: "Existing entity weightings (Yes/No matrix)",
+    title: "Entity scores (Yes/No per factor)",
     scope: "client",
-    description: "One row per entity; one column per variable code (V1, V2 ...) containing Yes/No. Values import as user-reviewed; percentages are recalculated by the application.",
-    fields: [
-      { key: "code", label: "Entity ID", aliases: ["entity id", "id", "code", "eid"] },
-      { key: "name", label: "Entity name", aliases: ["entity", "entity name", "name"] },
-      { key: "reason", label: "Mapping reasoning", aliases: ["reason", "reasoning", "mapping reasoning", "notes"] },
-    ],
+    description: "One row per entity, then one column per factor code (V1, V2 ...) with Yes or No.",
+    fields: [{ key: "name", label: "Entity name", required: true, example: "RERA Registration", aliases: ["entity", "entity name", "name"] }],
   },
   context: {
     kind: "context",
-    title: "Context research",
+    title: "Local context",
     scope: "project",
-    description: "Named context instances linked to generic entities. Rows without a source URL stay 'Requires Verification'.",
+    description: "Real, named local things (places, projects, rules). Rows without a source URL stay 'needs checking'.",
     fields: [
-      { key: "entity", label: "Generic entity (ID or name)", aliases: ["generic entity", "entity", "entity id", "generic entity id"] },
-      { key: "name", label: "Named contextual instance", required: true, aliases: ["named contextual instance", "instance", "context instance", "name", "named instance"] },
-      { key: "contextType", label: "Context type", aliases: ["context type", "type"] },
-      { key: "attributes", label: "Attributes", aliases: ["attributes", "attribute"] },
-      { key: "relationship", label: "Relationship", aliases: ["relationship", "relation"] },
-      { key: "applicability", label: "Applicability", aliases: ["applicability"] },
-      { key: "sourceUrl", label: "Source URL", aliases: ["source url", "url", "source", "reference"] },
-      { key: "sourceTitle", label: "Source title", aliases: ["source title", "title"] },
-      { key: "excerpt", label: "Extracted information", aliases: ["extracted information", "excerpt", "evidence", "notes"] },
+      { key: "name", label: "Name", required: true, example: "MIHAN SEZ", aliases: ["named contextual instance", "instance", "context instance", "name", "named instance"] },
+      { key: "entity", label: "Is a (entity)", example: "Employment Hub", aliases: ["is a", "generic entity", "entity", "entity id", "generic entity id"] },
+      { key: "sourceUrl", label: "Source URL", example: "https://en.wikipedia.org/wiki/MIHAN", aliases: ["source url", "url", "source", "reference"] },
+      { key: "excerpt", label: "Notes", example: "Special economic zone next to Nagpur airport", aliases: ["notes", "extracted information", "excerpt", "evidence"] },
     ],
   },
   relationships: {
     kind: "relationships",
     title: "Entity relationships",
     scope: "project",
-    description: "Primary entity + supporting entities (IDs or names). Unknown entities are rejected per row.",
+    description: "Which concepts go together. Entity names must already be in the client set.",
     fields: [
-      { key: "primary", label: "Primary entity", required: true, aliases: ["primary entity", "primary", "primary entity id"] },
-      { key: "supporting", label: "Supporting entities", aliases: ["supporting entities", "supporting", "secondary entities"] },
-      { key: "attribute", label: "Attribute", aliases: ["attribute", "attributes"] },
-      { key: "type", label: "Relationship type", aliases: ["relationship type", "type", "relation"] },
-      { key: "description", label: "Description", aliases: ["description", "relationship description"] },
-      { key: "context", label: "Context", aliases: ["context"] },
+      { key: "primary", label: "Entity", required: true, example: "RERA Registration", aliases: ["entity", "primary entity", "primary", "primary entity id"] },
+      { key: "supporting", label: "Related entities", example: "Layout Approval; Clear Title", aliases: ["related entities", "supporting entities", "supporting", "secondary entities"] },
+      { key: "description", label: "How they relate", example: "A RERA project must also have layout approval and clear title", aliases: ["how they relate", "description", "relationship description"] },
     ],
   },
   topics: {
     kind: "topics",
-    title: "Existing topic mappings",
+    title: "Topics",
     scope: "project",
-    description: "Imports existing topic hypotheses. They remain unvalidated candidates.",
+    description: "Topics you already have. They come in as candidates for review.",
     fields: [
-      { key: "primary", label: "Primary entity", required: true, aliases: ["primary entity", "primary", "entity"] },
-      { key: "supporting", label: "Supporting entities", aliases: ["supporting entities", "supporting"] },
-      { key: "broad", label: "Broad topic", required: true, aliases: ["broad topic", "broad"] },
-      { key: "medium", label: "Medium topic", required: true, aliases: ["medium topic", "medium"] },
-      { key: "narrow", label: "Narrow topic", required: true, aliases: ["narrow topic", "narrow", "topic", "title"] },
-      { key: "attribute", label: "Attribute / relationship", aliases: ["attribute", "relationship"] },
-      { key: "topicType", label: "Topic type", aliases: ["topic type", "type"] },
-      { key: "intent", label: "Search intent", aliases: ["intent", "search intent"] },
-      { key: "stage", label: "Buyer stage", aliases: ["buyer stage", "stage", "journey stage"] },
-      { key: "genre", label: "Content genre", aliases: ["genre", "content genre"] },
-      { key: "targetUrl", label: "Target URL", aliases: ["target url", "url", "destination url"] },
+      { key: "narrow", label: "Topic", required: true, example: "How to check RERA registration of a plotted project in Nagpur", aliases: ["topic", "narrow topic", "narrow", "title"] },
+      { key: "primary", label: "About (entity)", required: true, example: "RERA Registration", aliases: ["about", "about (entity)", "primary entity", "primary", "entity"] },
+      { key: "supporting", label: "Other entities", example: "Layout Approval", aliases: ["other entities", "supporting entities", "supporting"] },
+      { key: "intent", label: "Searcher is", example: "Learning", aliases: ["searcher is", "intent", "search intent"], help: "Learning / Comparing options / Ready to buy" },
     ],
   },
 };
+
+/** A one-row CSV with the expected headers, for the "Download template" button. */
+export function templateCsv(kind: ImportKind): string {
+  const spec = IMPORT_SPECS[kind];
+  const fields = spec.fields;
+  const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const head = fields.map((f) => f.label);
+  const row = fields.map((f) => f.example ?? "");
+  if (kind === "weightings") {
+    head.push("V1", "V2", "V3");
+    row.push("Yes", "No", "Yes");
+  }
+  return [head.map(q).join(","), row.map(q).join(",")].join("\n") + "\n";
+}
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9%#]/g, " ").replace(/\s+/g, " ").trim();
 

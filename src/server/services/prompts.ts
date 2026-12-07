@@ -23,8 +23,8 @@ export async function importPrompts(
   meta: { filename: string; sheet: string; mapping: Record<string, string> },
 ) {
   await loadProject(ctx, projectId, true);
-  const max = Number(process.env.JOB_MAX_RECORDS ?? 5000);
-  if (rows.length > max) throw badRequest(`This file has ${rows.length} rows; the configured maximum per import is ${max}.`);
+  const max = Number(process.env.JOB_MAX_RECORDS || 0); // 0 = no limit
+  if (max > 0 && rows.length > max) throw badRequest(`This file has ${rows.length} rows; the configured maximum per import is ${max}.`);
   const rejected: Array<{ row: number; reason: string; data: Record<string, unknown> }> = [];
   const valid = [];
   for (const r of rows) {

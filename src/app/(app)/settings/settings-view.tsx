@@ -62,7 +62,7 @@ export function SettingsView({ isAdmin, currentUserId, ai, providers, envProvide
                 </Field>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-4">
-                <Field label="Batch size">
+                <Field label="Items per AI call" hint="(not a limit: everything is processed)">
                   <Input type="number" min={1} max={200} value={s.batchSize} onChange={set("batchSize")} disabled={!isAdmin} />
                 </Field>
                 <Field label="Concurrency">
@@ -71,8 +71,8 @@ export function SettingsView({ isAdmin, currentUserId, ai, providers, envProvide
                 <Field label="Max retries">
                   <Input type="number" min={0} max={10} value={s.maxRetries} onChange={set("maxRetries")} disabled={!isAdmin} />
                 </Field>
-                <Field label="Max records / job">
-                  <Input type="number" min={1} value={s.maxRecordsPerJob} onChange={set("maxRecordsPerJob")} disabled={!isAdmin} />
+                <Field label="Max records / job" hint="(0 = no limit)">
+                  <Input type="number" min={0} value={s.maxRecordsPerJob} onChange={set("maxRecordsPerJob")} disabled={!isAdmin} />
                 </Field>
                 <Field label="Per-job token limit" hint="(0 = none)">
                   <Input type="number" min={0} value={s.perJobTokenLimit} onChange={set("perJobTokenLimit")} disabled={!isAdmin} />

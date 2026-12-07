@@ -304,7 +304,6 @@ function EditTopic({ topic, projectId, prompts, stages, genres, onClose }: { top
               <div className="mt-1 max-h-40 overflow-y-auto rounded border border-slate-200 text-xs dark:border-slate-700">
                 {prompts
                   .filter((p) => p.text.toLowerCase().includes(pq.toLowerCase()) && !links.some((l) => l.promptId === p.id))
-                  .slice(0, 30)
                   .map((p) => (
                     <button key={p.id} className="block w-full px-2 py-1 text-left hover:bg-slate-50 dark:hover:bg-slate-800" onClick={() => setLinks([...links, { promptId: p.id, placement: "requires_review" }])}>
                       <b>{p.code}</b> {p.text}

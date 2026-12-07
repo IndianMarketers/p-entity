@@ -396,7 +396,8 @@ export async function importExclusions(ctx: Ctx, clientId: string, rows: Row[], 
   const rejected: Array<{ row: number; reason: string; data: Record<string, unknown> }> = [];
   const toExclude = new Map<string, string>();
   for (const r of rows) {
-    const e = m.find(r.data.code, r.data.name);
+    // one column is enough: it may hold the entity's name or its ID
+    const e = m.find(r.data.code, r.data.name) ?? (r.data.code ? null : m.find(r.data.name));
     if (!e) rejected.push({ row: r.rowNumber, reason: `No client entity matches ID "${r.data.code ?? ""}" / name "${r.data.name ?? ""}"`, data: r.data });
     else toExclude.set(e.id, r.data.reason ?? "Imported exclusion list");
   }

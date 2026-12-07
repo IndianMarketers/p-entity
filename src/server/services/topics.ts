@@ -526,6 +526,17 @@ export async function resolveCluster(
   return { resultTopicId };
 }
 
+/** Accepts the plain words shown in the app ("Learning", "Comparing options", "Ready to buy") or the stored codes. */
+function parseIntent(v: string): string {
+  const x = v.trim().toLowerCase();
+  if (/^learn|inform/.test(x)) return "informational";
+  if (/compar|commercial|research|investig/.test(x)) return "commercial_investigation";
+  if (/buy|transact|purchase/.test(x)) return "transactional";
+  if (/brand|navig/.test(x)) return "navigational";
+  if (/mix/.test(x)) return "mixed";
+  return x.replace(/\s+/g, "_");
+}
+
 export async function importTopics(ctx: Ctx, projectId: string, rows: Array<{ rowNumber: number; data: Record<string, string> }>, meta: { filename: string; sheet: string; mapping: Record<string, string> }) {
   const { client } = await loadProject(ctx, projectId, true);
   const cmap = await entityCodeMap(ctx.db, client.id);
@@ -546,10 +557,11 @@ export async function importTopics(ctx: Ctx, projectId: string, rows: Array<{ ro
         supportingEntityIds: sup.map((x) => x.e!.id),
         topicType: /context|specific|local/i.test(d.topicType ?? "") ? "context_specific" : "generic",
         attribute: d.attribute,
-        broadTopic: d.broad,
-        mediumTopic: d.medium,
+        // only "Topic" is asked for; the grouping levels default to the entity and the topic itself
+        broadTopic: d.broad?.trim() || p!.name,
+        mediumTopic: d.medium?.trim() || d.narrow,
         narrowTopic: d.narrow,
-        searchIntent: (d.intent ?? "").toLowerCase().replace(/\s+/g, "_"),
+        searchIntent: parseIntent(d.intent ?? ""),
         buyerStage: d.stage,
         contentGenre: d.genre,
         targetUrl: d.targetUrl,

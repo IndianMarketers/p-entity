@@ -12,7 +12,8 @@ export const aiSettingsSchema = z.object({
   batchSize: z.coerce.number().int().min(1).max(200).default(Number(process.env.JOB_BATCH_SIZE ?? 20)),
   concurrency: z.coerce.number().int().min(1).max(8).default(Number(process.env.JOB_CONCURRENCY ?? 2)),
   maxRetries: z.coerce.number().int().min(0).max(10).default(Number(process.env.JOB_MAX_RETRIES ?? 3)),
-  maxRecordsPerJob: z.coerce.number().int().min(1).max(50000).default(Number(process.env.JOB_MAX_RECORDS ?? 5000)),
+  // 0 = no limit
+  maxRecordsPerJob: z.coerce.number().int().min(0).default(Number(process.env.JOB_MAX_RECORDS ?? 0)),
   perJobTokenLimit: z.coerce.number().int().min(0).default(0),
   confirmAboveRecords: z.coerce.number().int().min(0).default(100),
   consolidationThreshold: z.coerce.number().min(0.3).max(1).default(0.6),

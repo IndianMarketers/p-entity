@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import Papa from "papaparse";
 import { Upload, FileSpreadsheet, Download } from "lucide-react";
 import { Button, Dialog, Notice, Select, Textarea, Label, Tabs, Checkbox } from "./ui";
-import { IMPORT_SPECS, autoMapColumns, applyMapping, detectVariableColumns, type ImportKind } from "@/lib/import/specs";
+import { IMPORT_SPECS, autoMapColumns, applyMapping, detectVariableColumns, templateCsv, type ImportKind } from "@/lib/import/specs";
 import { uploadForParse, useAction } from "./rpc";
 
 type Sheet = { name: string; headers: string[]; rows: Array<Record<string, string>>; rowNumbers: number[] };
@@ -193,17 +193,46 @@ export function ImportWizard({
             </div>
           )}
           {error && <Notice tone="error">{error}</Notice>}
-          <div className="text-xs text-slate-500">
-            <div className="mb-1 font-medium">Expected columns</div>
-            <div className="flex flex-wrap gap-1">
-              {spec.fields.map((f) => (
-                <span key={f.key} className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
-                  {f.label}
-                  {f.required && " *"}
-                </span>
-              ))}
-              {kind === "weightings" && <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">V1 ... Vn (Yes / No)</span>}
+          <div className="rounded border border-slate-200 p-3 text-xs dark:border-slate-700">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="font-medium text-slate-700 dark:text-slate-200">Column headers for your file (* = required, the rest are optional)</div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const blob = new Blob([templateCsv(kind)], { type: "text/csv;charset=utf-8" });
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(blob);
+                  a.download = `${spec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-template.csv`;
+                  a.click();
+                  URL.revokeObjectURL(a.href);
+                }}
+              >
+                <Download className="h-3.5 w-3.5" /> Download template
+              </Button>
             </div>
+            <table className="w-full">
+              <tbody>
+                {spec.fields.map((f) => (
+                  <tr key={f.key} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="py-1 pr-3 font-mono font-medium whitespace-nowrap">
+                      {f.label}
+                      {f.required && " *"}
+                    </td>
+                    <td className="py-1 text-slate-500">
+                      {f.help ? `${f.help}. ` : ""}
+                      {f.example && <>e.g. {f.example}</>}
+                    </td>
+                  </tr>
+                ))}
+                {kind === "weightings" && (
+                  <tr className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="py-1 pr-3 font-mono font-medium">V1, V2 ...</td>
+                    <td className="py-1 text-slate-500">One column per factor code, Yes or No</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <div className="mt-2 text-slate-500">Header names do not have to match exactly; you can match columns on the next screen.</div>
           </div>
         </div>
       ) : (

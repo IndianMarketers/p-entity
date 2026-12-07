@@ -182,8 +182,9 @@ export async function projectStages(ctx: Ctx, projectId: string) {
   st.relationships = project.relationshipsApprovedAt ? "approved" : counts.relationships ? "requires_review" : "not_started";
   st.topic_generation = counts.outdatedTopics ? "outdated" : counts.activeTopics ? "completed" : activeJob(["topic_generation"]) ? "in_progress" : "not_started";
   if (failedJob(["topic_generation"]) && !counts.activeTopics) st.topic_generation = "failed";
-  st.topic_consolidation = counts.pendingClusters ? "requires_review" : m.clusters.length ? "completed" : counts.activeTopics ? "not_started" : "not_started";
-  st.final_review = counts.approvedForExport ? "in_progress" : "not_started";
+  st.topic_consolidation = counts.pendingClusters ? "requires_review" : m.clusters.length || counts.approvedForExport ? "completed" : "not_started";
+  // done once every active topic has been signed off for export
+  st.final_review = !counts.approvedForExport ? "not_started" : counts.approvedForExport >= counts.activeTopics ? "approved" : "in_progress";
   for (const k of Object.keys(st)) {
     if (flags[k]?.skipped) st[k] = "skipped";
     else if (flags[k]?.outdated && st[k] !== "not_started") st[k] = "outdated";

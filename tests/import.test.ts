@@ -28,7 +28,7 @@ describe("parsing & flexible column mapping", () => {
     expect(sheets[0].rowNumbers).toEqual([3, 5]);
     expect(sheets[0].rows[0].Notes).toBe("2");
     const map = autoMapColumns(IMPORT_SPECS.prompts, sheets[0].headers);
-    expect(map).toMatchObject({ keyword: "KW", prompt: "Prompt", location: "City", notes: "Notes" });
+    expect(map).toEqual({ keyword: "KW", prompt: "Prompt", location: "City" }); // extra columns are simply ignored
     expect(applyMapping(sheets[0].rows[0], map).prompt).toBe("What should I check before buying land in Nagpur?");
   });
   it("parses CSV with BOM, quotes and duplicate headers", () => {

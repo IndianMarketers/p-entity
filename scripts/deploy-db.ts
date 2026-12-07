@@ -7,6 +7,7 @@
 import "./env";
 import { closeDb } from "../src/db";
 import { seedBase } from "./seed";
+import { seedExample } from "./seed-example";
 
 async function main() {
   if (!process.env.DATABASE_URL) {
@@ -15,6 +16,8 @@ async function main() {
   }
   // Migrations + workspace + industry presets (+ the admin user when SEED_ADMIN_EMAIL is set). Safe to re-run.
   await seedBase();
+  // The worked example (HOABL plots in Nagpur). Never blocks a deploy if it fails.
+  if (process.env.SEED_EXAMPLE !== "false") await seedExample().catch((e) => console.warn("[deploy-db] example not loaded:", e instanceof Error ? e.message : e));
 }
 
 main()

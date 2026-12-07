@@ -190,7 +190,8 @@ const entityLibrary: Handler = {
           ["existing_entities", ents.map((e) => `${e.name} (${e.familyName}, ${e.status})`)],
           ["content_restrictions", client.contentRestrictions],
         ],
-        extra: "Propose ONLY entities missing from existing_entities that matter for this client's customers. Return few, high-value additions.",
+        extra: "Propose ONLY entities missing from existing_entities that matter for this client's customers. Return every genuinely missing one (no fixed number), and nothing that is filler or a reworded existing entity.",
+        maxOutputTokens: 12000,
       };
     }
     const lv = await loadLibraryVersion(ctx, String(job.params.libraryVersionId));
@@ -200,6 +201,8 @@ const entityLibrary: Handler = {
     return {
       sections: [
         ["industry", { name: ind?.name, description: ind?.description, restrictions: ind?.restrictions }],
+        // the library description says which market / country this is for, so the concepts match it
+        ["library", { name: lv.library.name, description: lv.library.description }],
         ["families", fams.map((f) => ({ name: f.name, description: f.description }))],
         ["existing_entities", existing.map((e) => e.name)],
       ],

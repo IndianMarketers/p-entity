@@ -19,6 +19,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:demo": "tsx scripts/seed-demo.ts",
+    "db:example": "tsx scripts/seed-example.ts",
     "user:create": "tsx scripts/create-user.ts",
     "worker": "tsx scripts/worker.ts",
     "test": "vitest run",

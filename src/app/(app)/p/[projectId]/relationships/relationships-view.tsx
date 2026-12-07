@@ -166,7 +166,7 @@ function Graph({ relationships, entities, onSelectPrimaries }: { relationships: 
     let rels = relationships.filter((r) => r.reviewStatus !== "rejected");
     if (focus) rels = rels.filter((r) => r.primaryEntityId === focus || r.supporting.some((s: any) => s.id === focus));
     if (fam) rels = rels.filter((r) => r.primary?.family === fam);
-    return rels.slice(0, 25);
+    return rels;
   }, [relationships, focus, fam]);
   const nodes = useMemo(() => {
     const m = new Map<string, { id: string; label: string; primary: boolean }>();
@@ -174,7 +174,7 @@ function Graph({ relationships, entities, onSelectPrimaries }: { relationships: 
       if (r.primary) m.set(r.primary.id, { id: r.primary.id, label: r.primary.name, primary: true });
       for (const s of r.supporting) if (!m.has(s.id)) m.set(s.id, { id: s.id, label: s.name, primary: false });
     }
-    return [...m.values()].slice(0, 40);
+    return [...m.values()];
   }, [shown]);
   const W = 900,
     H = 520,
@@ -192,7 +192,7 @@ function Graph({ relationships, entities, onSelectPrimaries }: { relationships: 
   return (
     <Card
       title="Relationship graph"
-      description="Filtered view (max 25 relationships / 40 nodes) to avoid unreadable graphs on large frameworks."
+      description="Shows every relationship of the focused entity. Pick an entity or a family to keep the picture readable."
       actions={
         <>
           <Select aria-label="Focus entity" value={focus} onChange={(e) => setFocus(e.target.value)} className="h-7 w-auto text-xs">
@@ -345,7 +345,6 @@ function AddRelationship({ projectId, entities, contexts, prompts, onClose }: { 
           <div className="mt-1 max-h-32 space-y-1 overflow-y-auto rounded border border-slate-200 p-2 text-xs dark:border-slate-700">
             {prompts
               .filter((p) => !pq || p.text.toLowerCase().includes(pq.toLowerCase()))
-              .slice(0, 100)
               .map((p) => (
                 <label key={p.id} className="flex items-start gap-2">
                   <input type="checkbox" checked={v.promptIds.includes(p.id)} onChange={(e) => setV({ ...v, promptIds: e.target.checked ? [...v.promptIds, p.id] : v.promptIds.filter((x) => x !== p.id) })} />

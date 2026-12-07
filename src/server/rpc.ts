@@ -333,7 +333,7 @@ export const ACTIONS: Record<string, Action> = {
   "topics.setPrompts": a(z.object({ projectId: id, id, links: z.array(z.object({ promptId: id, placement: z.string(), suggestedDestination: z.string().optional() })).max(500) }), (c, i) =>
     tp.setTopicPrompts(c, i.projectId, i.id, i.links),
   ),
-  "topics.setTargets": a(z.object({ projectId: id, id, pages: z.array(z.object({ url: z.string().url(), context: z.string().optional(), anchorConcept: z.string().optional(), isPrimary: z.boolean().optional() })).max(20) }), (c, i) =>
+  "topics.setTargets": a(z.object({ projectId: id, id, pages: z.array(z.object({ url: z.string().url(), context: z.string().optional(), anchorConcept: z.string().optional(), isPrimary: z.boolean().optional() })).max(1000) }), (c, i) =>
     tp.setTopicTargets(c, i.projectId, i.id, i.pages),
   ),
   "topics.supersede": a(z.object({ projectId: id, familyName: z.string().optional(), contextInstanceId: id.optional(), topicIds: ids.optional() }), (c, i) => tp.supersedeCandidates(c, i.projectId, i)),

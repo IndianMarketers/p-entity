@@ -66,7 +66,8 @@ export function parseRetryAfter(header: string | null, body: string): number | u
 
 const DEFAULT_MODELS: Record<Exclude<ProviderName, "none">, string> = {
   openai: "gpt-4.1-mini",
-  gemini: "gemini-2.5-flash",
+  // "latest" alias: Google retires dated model names for new keys (gemini-2.5-flash is no longer offered)
+  gemini: "gemini-flash-latest",
   anthropic: "claude-sonnet-5-5",
   ollama: "llama3.1",
   groq: "openai/gpt-oss-120b",

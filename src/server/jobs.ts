@@ -81,7 +81,7 @@ export async function createJob(ctx: Ctx, input: CreateJobInput) {
   const jobInfo: JobInfo = { id: "pending", workspaceId: ctx.workspaceId, clientId, projectId, operation: input.operation, mode, params };
   const records = await HANDLERS[input.operation].listRecords(ctx, jobInfo);
   if (records.length === 0) throw await nothingToProcess(ctx, input.operation, mode, { clientId, projectId });
-  if (records.length > settings.maxRecordsPerJob) throw badRequest(`This job would process ${records.length} records; the configured maximum is ${settings.maxRecordsPerJob}. Select fewer records.`);
+  if (settings.maxRecordsPerJob > 0 && records.length > settings.maxRecordsPerJob) throw badRequest(`This job would process ${records.length} records; the configured maximum is ${settings.maxRecordsPerJob}. Select fewer records.`);
   if (settings.confirmAboveRecords > 0 && records.length > settings.confirmAboveRecords && !input.confirmed)
     return { needsConfirmation: true as const, records: records.length, batches: Math.ceil(records.length / batchSizeFor(OPERATIONS[input.operation], settings.batchSize)), provider: status.provider, model: status.model };
   const op = OPERATIONS[input.operation];
@@ -466,6 +466,21 @@ export async function processJob(db: DB, jobId: string, deadline?: number) {
         errorLog.push({ at: new Date().toISOString(), batch: b.batchIndex, message: `Attempt ${attempt}: ${msg}` });
         await db.update(s.aiJobBatches).set({ attempts: attempt, error: msg, updatedAt: new Date() }).where(eq(s.aiJobBatches.id, b.id));
         const status = err instanceof ProviderError ? err.status : undefined;
+        // Request too large for the provider (e.g. Groq free tier: 8,000 tokens per request): split the
+        // batch in half and try again, so any amount of data can be processed. Does not use up a retry.
+        const tooLarge = status === 413 || (err instanceof ProviderError && /request too large|context length|maximum context|too many tokens/i.test(msg));
+        if (tooLarge && b.recordIds.length > 1) {
+          attempt--;
+          const half = Math.ceil(b.recordIds.length / 2);
+          const rest = b.recordIds.slice(half);
+          b.recordIds = b.recordIds.slice(0, half);
+          const [mx] = await db.select({ n: sql<number>`max(${s.aiJobBatches.batchIndex})::int` }).from(s.aiJobBatches).where(eq(s.aiJobBatches.jobId, jobId));
+          const [nb] = await db.insert(s.aiJobBatches).values({ jobId, batchIndex: (mx?.n ?? 0) + 1, recordIds: rest }).returning();
+          await db.update(s.aiJobBatches).set({ recordIds: b.recordIds, attempts: attempt, error: "" }).where(eq(s.aiJobBatches.id, b.id));
+          queue.push(nb);
+          errorLog.push({ at: new Date().toISOString(), batch: b.batchIndex, message: `Too much for one AI call - split into ${b.recordIds.length} + ${rest.length} records.` });
+          continue;
+        }
         // Rate limits are not real failures: wait as long as the provider asks, without using up a retry
         // (up to MAX_RATE_LIMIT_WAITS times per batch), and pause the other workers too.
         if (status === 429 && retryable && rateLimitWaits < MAX_RATE_LIMIT_WAITS) {
@@ -484,7 +499,7 @@ export async function processJob(db: DB, jobId: string, deadline?: number) {
             .update(s.aiGenerationJobs)
             .set({ processedRecords: sql`${s.aiGenerationJobs.processedRecords} + ${b.recordIds.length}`, failedRecords: sql`${s.aiGenerationJobs.failedRecords} + ${b.recordIds.length}`, errorLog })
             .where(eq(s.aiGenerationJobs.id, jobId));
-          if (err instanceof ProviderError && !err.retryable && err.status !== 400) stopReason = msg; // config/auth problems: stop the job
+          if (err instanceof ProviderError && !err.retryable && err.status !== 400 && !tooLarge) stopReason = msg; // config/auth problems: stop the job
           return;
         }
         await sleep(Math.min(60000, 1500 * 2 ** (attempt - 1)) + Math.random() * 500);

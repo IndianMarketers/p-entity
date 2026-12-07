@@ -120,8 +120,7 @@ export const decisionVariablesOut = z.object({
         weight_reason: optStr,
       }),
     )
-    .min(3)
-    .max(15),
+    .min(1),
   overlap_check: optStr,
 });
 
@@ -390,12 +389,13 @@ If you infer something not explicitly stated, add it to "requires_review". Do NO
     id: "entity_families",
     version: "1.0.0",
     title: "Entity Family Proposal",
-    description: "Proposes 8-16 meaningful entity families for an industry.",
+    description: "Proposes every meaningful entity family for an industry (no fixed number).",
     batched: false,
     system: sys(
       ROLE,
       `Propose the entity FAMILIES (groups of concepts) a customer must understand while researching, comparing, evaluating, buying, using or owning products/services in this industry.
-Return 8-16 families, each with a one-sentence description. Families must be industry-generic (not tied to one client, city or website) and must not overlap heavily.`,
+There is NO fixed number: return every family the industry genuinely needs - and no more. Each family gets a one-sentence description. Families must be industry-generic (not tied to one client, city or website) and must not overlap: if two would hold mostly the same concepts, return one.
+Match the market described (country, legal system, how buying works there) and use its terminology.`,
     ),
     schema: entityFamiliesOut,
     example: { families: [{ name: "Legal and Regulatory", description: "Laws, approvals and rules that govern the purchase." }] },
@@ -406,14 +406,18 @@ Return 8-16 families, each with a one-sentence description. Families must be ind
     title: "Entity Library Generation",
     description: "Generates generic, reusable entities for the given families.",
     batched: true,
+    // two families per call, so the model has room to list every entity in each one
+    maxBatch: 2,
     system: sys(
       ROLE,
       `Generate the ENTITIES for each requested family. An entity is a reusable subject, object, concept or decision-making factor in the industry - NOT a keyword, NOT a blog topic, NOT a keyword variation.
+- Match the MARKET in the industry / library description (country, legal system, how buying works there). Use the terms buyers there actually meet (for India, e.g. RERA registration, 7/12 extract, NA conversion, stamp duty, mutation). Leave out concepts that do not exist or rarely matter in that market (e.g. escrow closing, school district rating, homeowners association in India).
 - Do not create separate entities for keyword variations or for named places/brands/projects.
 - Attributes describe characteristics of the entity (e.g. Plot -> size, price, frontage, shape, facing, road access). Do not list attributes as separate entities unless they are conceptually important on their own.
 - Buyer personas may be included only if clearly relevant; set is_audience_concept=true for them.
 - Do not repeat entities that appear in the "existing_entities" list.
-- Aim for completeness of material concepts (typically 8-20 per family), no filler.`,
+- There is NO maximum: return EVERY material concept in each family, however many that is. Completeness matters.
+- There is also no minimum: never pad. Each entity must be a distinct concept a customer genuinely deals with, with a precise one-sentence definition.`,
     ),
     schema: entityLibraryOut,
     example: {
@@ -438,9 +442,10 @@ Return 8-16 families, each with a one-sentence description. Families must be ind
     title: "Attribute Generation",
     description: "Proposes attributes for entities that lack them. Results are added as pending attributes.",
     batched: true,
+    maxBatch: 10,
     system: sys(
       ROLE,
-      `For each entity, propose 3-8 attributes: characteristics, properties or measurable aspects a customer would evaluate. Do not propose other entities as attributes unless they are genuinely a property of this entity. Do not repeat existing attributes.`,
+      `For each entity, propose ALL the attributes that matter (no fixed number): characteristics, properties or measurable aspects a customer would actually evaluate. Skip generic filler that would apply to anything ("quality", "importance"). Do not propose other entities as attributes unless they are genuinely a property of this entity. Do not repeat existing attributes.`,
     ),
     schema: attributeGenOut,
     example: { results: [{ entity_id: "E012", attributes: [{ name: "Road access", description: "Whether the plot has legal and physical road access." }] }] },
@@ -464,11 +469,11 @@ If nothing should change, return an empty suggestions array.`,
     id: "decision_variables",
     version: "1.0.0",
     title: "Decision Variable Generation",
-    description: "Proposes 8-12 customer decision variables with fixed percentage weights totalling 100.",
+    description: "Proposes the customer decision variables (as many as are genuinely distinct) with percentage weights totalling 100.",
     batched: false,
     system: sys(
       ROLE,
-      `Propose 8-12 DISTINCT customer decision variables: factors that matter to a customer making a decision in this industry. They must come from the customer's decision-making process, not from SEO keywords or proximity to any URL.
+      `Propose ALL the DISTINCT customer decision variables (no fixed number - as many as the decision genuinely has, never padded): factors that matter to a customer making a decision in this industry. They must come from the customer's decision-making process, not from SEO keywords or proximity to any URL.
 - Avoid conceptual overlap: no two variables may measure essentially the same thing. Explain in "overlap_check" how you ensured this.
 - Each variable gets a fixed percentage weight; all weights MUST total exactly 100 (integers preferred).
 - Provide definition, inclusion criteria, exclusion criteria, examples and the reason for the weight.
@@ -497,11 +502,15 @@ If nothing should change, return an empty suggestions array.`,
     title: "Entity-Variable Applicability Mapping",
     description: "Suggests binary Yes/No applicability of each decision variable per entity. Calculations are done by the application.",
     batched: true,
+    // every entity needs a considered Yes/No for every factor: small batches keep the answers careful
+    maxBatch: 8,
     system: sys(
       ROLE,
       `For each entity, decide for EVERY decision variable whether it MATERIALLY applies (applicable=true) or not (false).
-- Mark true only when the relationship is direct and meaningful for the customer's decision, per the variable's definition and inclusion/exclusion criteria.
-- Do not mark true because an indirect or theoretical relationship can be imagined. Example: Airport may affect accessibility and market attractiveness; that does not make it relevant to legal ownership, buildability or financial impact.
+- Ask, as the customer: "When I look at this entity, does it directly change how I judge this factor?" If checking, comparing or getting this entity wrong would change my view of the factor, mark true. Use the variable's definition and inclusion/exclusion criteria.
+- Do not mark true because an indirect or theoretical relationship can be imagined.
+- Examples: Plot Size -> Total Cost: true (the price is size x rate); Plot Size -> Buildability: true (it limits what can be built); Plot Size -> Legal Title Safety: false. Airport -> Location & Connectivity: true; Airport -> Legal Title Safety / Buildability: false. Land Valuation Report -> Total Cost and Future Value: true. Gated Community -> Location / amenities and Developer reliability: true; -> Financing: false.
+- Most concepts that matter to a buyer touch one to three factors. An entity with no true at all should be rare: only when it genuinely does not affect the decision.
 - Every true must have a concise reason (max 25 words). False may have an empty reason.
 - Do NOT compute any percentages or scores. Return one entry per entity with exactly one mapping per variable_id given.`,
     ),
@@ -605,7 +614,7 @@ Example: Coastal Regulation is not_applicable to an inland city but conditional/
       `For each PRIMARY entity in this batch, identify the meaningful research relationships that answer a genuine customer research question:
 Primary Entity + Attribute + Supporting Entities + Relationship Type + Context = Meaningful Research Relationship.
 - Use only entity IDs from the catalog; supporting entities must be different from the primary.
-- Do NOT enumerate combinations. Return only material relationships (typically 1-5 per primary; there is no minimum).
+- There is NO fixed number: return every material relationship for each primary, however many that is, and none that are trivial. Do NOT enumerate combinations just to make more.
 - Relationship type labels describe the relationship; do not use them to assert unverified causal claims.
 - Link context_instance_ids only when the relationship genuinely depends on that named context.
 - prompt_ids: link existing prompts that express this relationship (optional; not required).`,
@@ -646,7 +655,7 @@ NARROW TOPIC (the actual article / section title):
 MEDIUM TOPIC: the content cluster / page section this belongs to (a short noun phrase, e.g. "Plot title verification").
 BROAD TOPIC: the overall subject (usually the primary entity, e.g. "Plots").
 
-HOW MANY: work through EVERY relationship in the data. Most relationships support 2-4 genuinely different topics - one per distinct customer need or journey stage (e.g. one "what is it / why it matters", one "how to check or compare", one "process, cost or documents"). Give 1 only when the relationship really supports one, 0 when it gives nothing useful. Never pad with reworded copies.
+HOW MANY: there is NO fixed number. Work through EVERY relationship in the data and return one topic for EACH genuinely different customer need or journey stage it supports (e.g. "what is it / why it matters", "how to check or compare", "process, cost or documents", "mistakes to avoid", "is it worth it") - as many as are real. Return 0 when it gives nothing useful. Never pad with reworded copies.
 MIX: across the batch, do not make everything informational. Include commercial_investigation topics (comparisons, "is X worth it", "X vs Y", "best way to choose") and, where the company sells something relevant, a transactional topic routed to a commercial page.
 
 OTHER FIELDS:
